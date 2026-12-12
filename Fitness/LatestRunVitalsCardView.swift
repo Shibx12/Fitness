@@ -3,7 +3,6 @@ import SwiftUI
 import UIKit
 
 struct LatestRunVitalsCardView: View {
-    let runs: [OutdoorRun]
     @EnvironmentObject private var store: HealthDataStore
     @State private var selectedElapsedSeconds: Double?
     @State private var elevationSamples: [ElevationTimelineSample] = []
@@ -25,21 +24,32 @@ struct LatestRunVitalsCardView: View {
         var id: String { "elevation-\(segment)-\(sample.elapsedSeconds)" }
     }
 
-    private var latestRun: OutdoorRun? {
-        runs.max { $0.startDate < $1.startDate }
-    }
+    private let latestRun: OutdoorRun?
+    private let samples: [RunningTimelineSample]
+    private let chartPoints: [ChartPoint]
+    private let heartRateMinimum: Double
+    private let heartRateMaximum: Double
+    private let paceMinimum: Double
+    private let paceMaximum: Double
 
-    private var samples: [RunningTimelineSample] {
-        latestRun?.runningTimelineData.sorted { $0.elapsedSeconds < $1.elapsedSeconds } ?? []
-    }
-
-    private var chartPoints: [ChartPoint] {
+    init(runs: [OutdoorRun]) {
+        let latestRun = runs.max { $0.startDate < $1.startDate }
+        let samples = latestRun?.runningTimelineData.sorted {
+            $0.elapsedSeconds < $1.elapsedSeconds
+        } ?? []
+        let displayedSamples = RunningTimeline.samplesForChart(samples)
         let segments = HeartRateTimeline.segmentIndices(
-            for: samples.map(\.elapsedSeconds)
+            for: displayedSamples.map(\.elapsedSeconds)
         )
-        return samples.indices.map { index in
-            ChartPoint(sample: samples[index], segment: segments[index])
+        self.latestRun = latestRun
+        self.samples = samples
+        chartPoints = displayedSamples.indices.map { index in
+            ChartPoint(sample: displayedSamples[index], segment: segments[index])
         }
+        heartRateMinimum = samples.map(\.heartRateBPM).min() ?? 0
+        heartRateMaximum = samples.map(\.heartRateBPM).max() ?? 1
+        paceMinimum = samples.map(\.paceSecondsPerKilometer).min() ?? 0
+        paceMaximum = samples.map(\.paceSecondsPerKilometer).max() ?? 1
     }
 
     private var elevationChartPoints: [ElevationChartPoint] {
@@ -259,13 +269,14 @@ struct LatestRunVitalsCardView: View {
     }
 
     private var chartDuration: TimeInterval {
-        max(1, latestRun?.duration ?? 1)
+        guard let latestRun else { return 1 }
+        return max(
+            1,
+            latestRun.endDate.timeIntervalSince(latestRun.startDate),
+            Double(samples.last?.elapsedSeconds ?? 0),
+            Double(elevationSamples.last?.elapsedSeconds ?? 0)
+        )
     }
-
-    private var heartRateMinimum: Double { samples.map(\.heartRateBPM).min() ?? 0 }
-    private var heartRateMaximum: Double { samples.map(\.heartRateBPM).max() ?? 1 }
-    private var paceMinimum: Double { samples.map(\.paceSecondsPerKilometer).min() ?? 0 }
-    private var paceMaximum: Double { samples.map(\.paceSecondsPerKilometer).max() ?? 1 }
 
     private func normalizedHeartRate(_ value: Double) -> Double {
         normalized(value, minimum: heartRateMinimum, maximum: heartRateMaximum)
@@ -298,14 +309,14 @@ struct LatestRunVitalsCardView: View {
     }
 
     private var activeElapsedSeconds: Double? {
-        guard let latestRun, !samples.isEmpty else { return nil }
+        guard !samples.isEmpty else { return nil }
         let elapsed = selectedElapsedSeconds ?? Double(samples.last?.elapsedSeconds ?? 0)
-        return min(max(0, elapsed), latestRun.duration)
+        return min(max(0, elapsed), chartDuration)
     }
 
     private var elevationText: String {
         guard let meters = selectedElevationMeters else { return "—" }
-        return "\(Int(meters.rounded())) m"
+        return MetricFormatter.elevation(meters: meters)
     }
 
     private var elevationMinimum: Double { elevationSamples.map(\.meters).min() ?? 0 }
@@ -480,249 +491,5 @@ private struct HorizontalChartGestureView: UIViewRepresentable {
         ) -> Bool {
             true
         }
-    }
-}
-
-struct CadenceCardView: View {
-    let runs: [OutdoorRun]
-    @State private var selectedChartIndex: Int?
-    @State private var scrollPosition: Int
-    private static let visibleCount = 20
-    private let healthOrange = Color(red: 1, green: 0.29, blue: 0)
-
-    private struct CadenceBucket: Identifiable {
-        let id: String
-        let index: Int
-        let workoutID: UUID
-        let workoutDate: Date
-        let elapsedMinute: Int
-        let cadence: Double
-        let coverage: Double
-    }
-
-    private let buckets: [CadenceBucket]
-
-    init(runs: [OutdoorRun]) {
-        self.runs = runs
-        let preparedBuckets = Self.makeBuckets(from: runs)
-        buckets = preparedBuckets
-        let initialPosition = preparedBuckets.count < Self.visibleCount
-            ? Self.visibleCount - 1
-            : max(0, preparedBuckets.count - 1)
-        _scrollPosition = State(initialValue: initialPosition)
-    }
-
-    private static func makeBuckets(from runs: [OutdoorRun]) -> [CadenceBucket] {
-        var result: [CadenceBucket] = []
-
-        for run in runs.sorted(by: { $0.startDate < $1.startDate }) {
-            for sample in run.minuteCadenceData.sorted(by: { $0.elapsedMinute < $1.elapsedMinute }) {
-                result.append(CadenceBucket(
-                    id: sample.id,
-                    index: result.count,
-                    workoutID: run.id,
-                    workoutDate: run.startDate,
-                    elapsedMinute: sample.elapsedMinute,
-                    cadence: sample.stepsPerMinute,
-                    coverage: sample.coverage
-                ))
-            }
-        }
-        return result
-    }
-
-    private var cadenceValues: [Double] {
-        buckets.map(\.cadence)
-    }
-
-    private var averageCadence: Double? {
-        weightedAverage(buckets.map { ($0.cadence, $0.coverage) })
-    }
-
-    private var fastestCadence: Double? {
-        cadenceValues.max()
-    }
-
-    private var latestCadence: Double? {
-        let runsWithCadence = runs.filter { !$0.minuteCadenceData.isEmpty }
-        guard let latestRun = runsWithCadence.max(by: {
-            $0.startDate < $1.startDate
-        }) else { return nil }
-        return weightedAverage(latestRun.minuteCadenceData.map {
-            ($0.stepsPerMinute, $0.coverage)
-        })
-    }
-
-    private var cadenceScaleLowerBound: Double {
-        runEndMarkerCadence * 1.35
-    }
-
-    private var runEndMarkerCadence: Double {
-        -max(8, cadenceUpperBound * 0.048)
-    }
-
-    private var lastCadenceBucketIDs: Set<String> {
-        let grouped = Dictionary(grouping: buckets, by: \.workoutID)
-        return Set(grouped.values.compactMap { workoutBuckets in
-            workoutBuckets.max { $0.elapsedMinute < $1.elapsedMinute }?.id
-        })
-    }
-
-    var body: some View {
-        AnalyticsCard(title: "步频") {
-            if cadenceValues.isEmpty {
-                Text("没有可用的步频数据")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 140)
-            } else {
-                GeometryReader { geometry in
-                    let axisWidth: CGFloat = 48
-                    let plotWidth = max(80, geometry.size.width - axisWidth - 6)
-
-                    HStack(spacing: 6) {
-                        cadenceAxis
-
-                        Chart {
-                            ForEach(visibleBuckets) { bucket in
-                                BarMark(
-                                    x: .value("时间", displayIndex(bucket.index)),
-                                    y: .value("步频", bucket.cadence),
-                                    width: .fixed(7)
-                                )
-                                .foregroundStyle(healthOrange)
-                                .opacity(0.35 + 0.65 * bucket.coverage)
-                                .cornerRadius(3)
-
-                                if lastCadenceBucketIDs.contains(bucket.id) {
-                                    PointMark(
-                                        x: .value("时间", displayIndex(bucket.index)),
-                                        y: .value("跑步结束", runEndMarkerCadence)
-                                    )
-                                    .foregroundStyle(healthOrange)
-                                    .symbolSize(18)
-                                    .accessibilityLabel("本次跑步的最后一个步频")
-                                }
-                            }
-
-                            if let averageCadence {
-                                RuleMark(y: .value("平均步频", averageCadence))
-                                    .foregroundStyle(healthOrange)
-                                    .lineStyle(StrokeStyle(lineWidth: 2.3, lineCap: .round))
-                            }
-                        }
-                        .chartXScale(domain: -0.5...(Double(max(Self.visibleCount, buckets.count)) - 0.5))
-                        .chartYScale(domain: cadenceScaleLowerBound...cadenceUpperBound)
-                        .chartXAxis(.hidden)
-                        .chartYAxis(.hidden)
-                        .chartScrollableAxes(.horizontal)
-                        .chartXVisibleDomain(length: Self.visibleCount)
-                        .chartScrollPosition(x: $scrollPosition)
-                        .chartXSelection(value: $selectedChartIndex)
-                        .frame(width: plotWidth, height: 210)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("步频图表")
-                        .accessibilityValue("共 \(buckets.count) 个分钟数据点")
-                    }
-                }
-                .frame(height: 210)
-
-                Divider()
-                    .padding(.top, -10)
-                summary
-            }
-        }
-    }
-
-    private var summary: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 10) {
-                cadenceMetrics
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                cadenceMetrics
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var cadenceMetrics: some View {
-        metric(title: L10n.string("平均步频"), value: averageCadence)
-        metric(title: L10n.string("最快步频"), value: fastestCadence)
-        metric(
-            title: selectedCadenceTitle,
-            value: selectedBucket?.cadence ?? latestCadence
-        )
-    }
-
-    private var selectedCadenceTitle: String {
-        guard let selectedBucket else { return L10n.string("最近步频") }
-        return L10n.string("\(MetricFormatter.monthDay(selectedBucket.workoutDate))步频")
-    }
-
-    private func metric(title: String, value: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(MetricFormatter.cadence(value))
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(.primary)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var cadenceUpperBound: Double {
-        let maximum = cadenceValues.max() ?? 0
-        return max(20, ceil(maximum / 20) * 20)
-    }
-
-    private var cadenceAxis: some View {
-        let labels = [cadenceUpperBound, cadenceUpperBound / 2, 0]
-        return VStack(alignment: .trailing, spacing: 0) {
-            ForEach(Array(labels.enumerated()), id: \.offset) { index, value in
-                Text("\(Int(value.rounded())) spm")
-                    .font(.caption2)
-                    .foregroundStyle(Color(.systemGray2))
-                    .lineLimit(1)
-                if index < labels.count - 1 {
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .frame(width: 48, height: 190, alignment: .trailing)
-    }
-
-    private func displayIndex(_ index: Int) -> Int {
-        buckets.count < Self.visibleCount ? Self.visibleCount - buckets.count + index : index
-    }
-
-    private var selectedBucket: CadenceBucket? {
-        guard let selectedChartIndex else { return nil }
-        let index = buckets.count < Self.visibleCount
-            ? selectedChartIndex - (Self.visibleCount - buckets.count)
-            : selectedChartIndex
-        guard buckets.indices.contains(index) else { return nil }
-        return buckets[index]
-    }
-
-    private var visibleBuckets: [CadenceBucket] {
-        guard buckets.count > Self.visibleCount else { return buckets }
-        let range = ChartWindow.range(
-            itemCount: buckets.count,
-            visibleCount: Self.visibleCount,
-            scrollPosition: scrollPosition,
-            padding: 8
-        )
-        return Array(buckets[range])
-    }
-
-    private func weightedAverage(_ values: [(Double, Double)]) -> Double? {
-        let totalWeight = values.reduce(0) { $0 + max(0, $1.1) }
-        guard totalWeight > 0 else { return nil }
-        return values.reduce(0) { $0 + $1.0 * max(0, $1.1) } / totalWeight
     }
 }

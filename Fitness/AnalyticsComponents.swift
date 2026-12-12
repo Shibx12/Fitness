@@ -1,26 +1,23 @@
 import SwiftUI
 
-enum ChartWindow {
-    static func range(
-        itemCount: Int,
-        visibleCount: Int,
-        scrollPosition: Int,
-        padding: Int
-    ) -> Range<Int> {
-        guard itemCount > 0 else { return 0..<0 }
-        guard itemCount > visibleCount else { return 0..<itemCount }
-        let anchor = min(max(0, scrollPosition), itemCount - 1)
-        let desiredCount = min(itemCount, visibleCount + padding * 2)
-        let lower = min(max(0, anchor - padding), itemCount - desiredCount)
-        return lower..<(lower + desiredCount)
-    }
-}
-
 enum ElevationTimeline {
     static func samplesForChart(
         _ samples: [ElevationTimelineSample],
         maximumCount: Int = 600
     ) -> [ElevationTimelineSample] {
+        guard maximumCount >= 2, samples.count > maximumCount else { return samples }
+        let step = Double(samples.count - 1) / Double(maximumCount - 1)
+        return (0..<maximumCount).map { index in
+            samples[Int((Double(index) * step).rounded())]
+        }
+    }
+}
+
+enum RunningTimeline {
+    static func samplesForChart(
+        _ samples: [RunningTimelineSample],
+        maximumCount: Int = 480
+    ) -> [RunningTimelineSample] {
         guard maximumCount >= 2, samples.count > maximumCount else { return samples }
         let step = Double(samples.count - 1) / Double(maximumCount - 1)
         return (0..<maximumCount).map { index in
@@ -60,10 +57,42 @@ enum MetricFormatter {
         return calendar
     }
 
-    static func pace(_ seconds: Double?) -> String {
+    static func pace(
+        _ secondsPerKilometer: Double?,
+        unit: RunningDistanceUnit = .preferred()
+    ) -> String {
+        guard let secondsPerKilometer else { return "—" }
+        return pacePerUnit(unit.pace(fromSecondsPerKilometer: secondsPerKilometer), unit: unit)
+    }
+
+    static func pacePerUnit(_ seconds: Double?, unit: RunningDistanceUnit) -> String {
         guard let seconds, seconds.isFinite, seconds > 0 else { return "—" }
         let rounded = Int(seconds.rounded())
-        return "\(rounded / 60):\(String(format: "%02d", rounded % 60)) /km"
+        return "\(rounded / 60):\(String(format: "%02d", rounded % 60)) /\(unit.symbol)"
+    }
+
+    static func distance(
+        kilometers: Double,
+        unit: RunningDistanceUnit = .preferred(),
+        fractionLength: Int = 2
+    ) -> String {
+        let value = unit.distance(fromKilometers: kilometers)
+        let formatted = value.formatted(
+            .number.precision(.fractionLength(fractionLength)).locale(.autoupdatingCurrent)
+        )
+        return "\(formatted) \(unit.symbol)"
+    }
+
+    static func elevation(
+        meters: Double,
+        unit: RunningDistanceUnit = .preferred()
+    ) -> String {
+        let measurementUnit: UnitLength = unit == .kilometer ? .meters : .feet
+        let value = Measurement(value: meters, unit: UnitLength.meters)
+            .converted(to: measurementUnit)
+            .value
+        let symbol = unit == .kilometer ? "m" : "ft"
+        return "\(Int(value.rounded())) \(symbol)"
     }
 
     static func cadence(_ value: Double?) -> String {

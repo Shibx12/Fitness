@@ -5,11 +5,16 @@ import HealthKit
 protocol HealthDataLoading: Sendable {
     func requestAuthorization() async throws
     func loadOutdoorRuns() async throws -> [OutdoorRun]
+    func loadRecentOutdoorRuns(limit: Int) async throws -> [OutdoorRun]?
     func loadWorkoutExportData(for workoutIDs: Set<UUID>) async throws -> [WorkoutHealthExport]
     func loadWorkoutElevationData(for workoutID: UUID) async throws -> [ElevationTimelineSample]
 }
 
 extension HealthDataLoading {
+    func loadRecentOutdoorRuns(limit: Int) async throws -> [OutdoorRun]? {
+        nil
+    }
+
     func loadWorkoutExportData(for workoutIDs: Set<UUID>) async throws -> [WorkoutHealthExport] {
         []
     }
@@ -26,6 +31,7 @@ actor HealthKitManager: HealthDataLoading {
     }
 
     private let store = HKHealthStore()
+    private var recentlyProcessedRuns: [UUID: OutdoorRun] = [:]
 
     private var workoutType: HKWorkoutType { HKObjectType.workoutType() }
     private var distanceType: HKQuantityType? {
@@ -55,11 +61,8 @@ actor HealthKitManager: HealthDataLoading {
             exportDescriptor(.activeEnergyBurned, unit: "kcal"),
             exportDescriptor(.appleExerciseTime, unit: "min"),
             exportDescriptor(.appleMoveTime, unit: "min"),
-            exportDescriptor(.appleStandTime, unit: "min"),
-            exportDescriptor(.basalEnergyBurned, unit: "kcal"),
             exportDescriptor(.distanceWalkingRunning, unit: "m"),
             exportDescriptor(.estimatedWorkoutEffortScore, unit: "appleEffortScore"),
-            exportDescriptor(.flightsClimbed, unit: "count"),
             exportDescriptor(.heartRate, unit: "count/min", label: "bpm"),
             exportDescriptor(.heartRateRecoveryOneMinute, unit: "count/min", label: "bpm"),
             exportDescriptor(.physicalEffort, unit: "kcal/(kg*hr)"),
@@ -93,6 +96,14 @@ actor HealthKitManager: HealthDataLoading {
     }
 
     func loadOutdoorRuns() async throws -> [OutdoorRun] {
+        try await loadOutdoorRuns(limit: nil)
+    }
+
+    func loadRecentOutdoorRuns(limit: Int) async throws -> [OutdoorRun]? {
+        try await loadOutdoorRuns(limit: max(1, limit))
+    }
+
+    private func loadOutdoorRuns(limit: Int?) async throws -> [OutdoorRun] {
         guard let distanceType, let heartRateType, let stepType else { throw Error.missingTypes }
         let running = HKQuery.predicateForWorkouts(with: .running)
         let workoutQuery = HKSampleQueryDescriptor(
@@ -103,15 +114,22 @@ actor HealthKitManager: HealthDataLoading {
             .sorted { $0.startDate < $1.startDate }
 
         let outdoorWorkouts = workouts.filter(isOutdoor)
-        return try await withThrowingTaskGroup(of: (Int, OutdoorRun).self) { group in
+        let selectedWorkouts = limit.map { Array(outdoorWorkouts.suffix($0)) }
+            ?? outdoorWorkouts
+        let loadedRuns = try await withThrowingTaskGroup(of: (Int, OutdoorRun).self) { group in
             let maximumConcurrentWorkouts = 3
             var nextIndex = 0
-            var results = Array<OutdoorRun?>(repeating: nil, count: outdoorWorkouts.count)
+            var results = Array<OutdoorRun?>(repeating: nil, count: selectedWorkouts.count)
 
             func addNextWorkout() {
-                guard nextIndex < outdoorWorkouts.count else { return }
+                while nextIndex < selectedWorkouts.count,
+                      let cached = recentlyProcessedRuns[selectedWorkouts[nextIndex].uuid] {
+                    results[nextIndex] = cached
+                    nextIndex += 1
+                }
+                guard nextIndex < selectedWorkouts.count else { return }
                 let index = nextIndex
-                let workout = outdoorWorkouts[index]
+                let workout = selectedWorkouts[index]
                 nextIndex += 1
                 group.addTask { [self] in
                     try Task.checkCancellation()
@@ -127,15 +145,20 @@ actor HealthKitManager: HealthDataLoading {
                 }
             }
 
-            for _ in 0..<min(maximumConcurrentWorkouts, outdoorWorkouts.count) {
+            for _ in 0..<min(maximumConcurrentWorkouts, selectedWorkouts.count) {
                 addNextWorkout()
             }
             while let (index, run) = try await group.next() {
                 results[index] = run
+                recentlyProcessedRuns[run.id] = run
                 addNextWorkout()
             }
             return results.compactMap { $0 }
         }
+        if limit == nil {
+            recentlyProcessedRuns.removeAll(keepingCapacity: false)
+        }
+        return loadedRuns
     }
 
     func loadWorkoutExportData(
@@ -255,6 +278,22 @@ actor HealthKitManager: HealthDataLoading {
             workoutEvents: workout.workoutEvents ?? [],
             strideLengthSamples: strideSamples
         )
+        let cadence = HealthDataProcessor.minuteCadence(
+            workoutID: id,
+            workoutStart: workout.startDate,
+            workoutEnd: workout.endDate,
+            samples: stepSamples,
+            deduplicatedStepCounts: stepCounts
+        )
+        let distanceSplits = HealthDataProcessor.distanceSplits(
+            workoutID: id,
+            workoutStart: workout.startDate,
+            workoutEnd: workout.endDate,
+            samples: distanceSamples,
+            heartRateSamples: heartRateSamples,
+            cadenceSamples: cadence,
+            unit: .preferred()
+        )
         return OutdoorRun(
             id: id,
             startDate: workout.startDate,
@@ -265,25 +304,14 @@ actor HealthKitManager: HealthDataLoading {
                 ?? distanceSamples.reduce(0) {
                     $0 + $1.quantity.doubleValue(for: .meterUnit(with: .kilo))
                 },
-            kilometerSplits: HealthDataProcessor.kilometerSplits(
-                workoutID: id,
-                workoutStart: workout.startDate,
-                workoutEnd: workout.endDate,
-                samples: distanceSamples
-            ),
+            distanceSplits: distanceSplits,
             minuteHeartRateData: HealthDataProcessor.minuteHeartRate(
                 workoutID: id,
                 workoutStart: workout.startDate,
                 workoutEnd: workout.endDate,
                 samples: heartRateSamples
             ),
-            minuteCadenceData: HealthDataProcessor.minuteCadence(
-                workoutID: id,
-                workoutStart: workout.startDate,
-                workoutEnd: workout.endDate,
-                samples: stepSamples,
-                deduplicatedStepCounts: stepCounts
-            ),
+            minuteCadenceData: cadence,
             runningEfficiency: runningMetrics.runningEfficiency,
             effectiveRunningHeartRates: runningMetrics.effectiveRunningHeartRates,
             runningTimelineData: runningMetrics.runningTimeline,
@@ -550,12 +578,7 @@ actor HealthKitManager: HealthDataLoading {
             })
         }
 
-        records.append(contentsOf: try await routeRecords(
-            for: workout,
-            sourceName: sourceName,
-            sourceBundle: sourceBundle,
-            device: device
-        ))
+        records.append(contentsOf: try await elevationExportRecords(for: workout))
         return records
     }
 
@@ -643,72 +666,31 @@ actor HealthKitManager: HealthDataLoading {
         }
     }
 
-    private func routeRecords(
-        for workout: HKWorkout,
-        sourceName: String,
-        sourceBundle: String,
-        device: String
-    ) async throws -> [WorkoutHealthRecord] {
+    private func elevationExportRecords(for workout: HKWorkout) async throws -> [WorkoutHealthRecord] {
         let predicate = HKQuery.predicateForObjects(from: workout)
         let descriptor = HKSampleQueryDescriptor(
             predicates: [.workoutRoute(predicate)],
             sortDescriptors: []
         )
         let routes = try await descriptor.result(for: store)
-        var records: [WorkoutHealthRecord] = []
+        var samples: [ElevationTimelineSample] = []
         for route in routes {
-            records.append(WorkoutHealthRecord(
-                kind: .metadata,
-                metric: "workout_route",
-                startDate: route.startDate,
-                endDate: route.endDate,
-                value: nil,
-                minimum: nil,
-                maximum: nil,
-                unit: "",
-                sourceName: route.sourceRevision.source.name,
-                sourceBundleIdentifier: route.sourceRevision.source.bundleIdentifier,
-                device: deviceDescription(route.device),
-                details: [
-                    "route_uuid=\(route.uuid.uuidString)",
-                    sourceRevisionDescription(route.sourceRevision),
-                    metadataDescription(route.metadata)
-                ].filter { !$0.isEmpty }.joined(separator: ";")
-            ))
             for try await location in HKWorkoutRouteQueryDescriptor(route).results(for: store) {
                 try Task.checkCancellation()
-                records.append(WorkoutHealthRecord(
-                    kind: .routePoint,
-                    metric: "workout_route",
-                    startDate: location.timestamp,
-                    endDate: nil,
-                    value: nil,
-                    minimum: nil,
-                    maximum: nil,
-                    unit: "degrees/meters",
-                    sourceName: route.sourceRevision.source.name,
-                    sourceBundleIdentifier: route.sourceRevision.source.bundleIdentifier,
-                    device: deviceDescription(route.device).isEmpty
-                        ? device
-                        : deviceDescription(route.device),
-                    details: [
-                        "latitude=\(location.coordinate.latitude)",
-                        "longitude=\(location.coordinate.longitude)",
-                        "altitude_m=\(location.altitude)",
-                        "horizontal_accuracy_m=\(location.horizontalAccuracy)",
-                        "vertical_accuracy_m=\(location.verticalAccuracy)",
-                        "speed_mps=\(location.speed)",
-                        "speed_accuracy_mps=\(location.speedAccuracy)",
-                        "course_degrees=\(location.course)",
-                        "course_accuracy_degrees=\(location.courseAccuracy)",
-                        "floor=\(location.floor.map { String($0.level) } ?? "")",
-                        "simulated=\(location.sourceInformation?.isSimulatedBySoftware.description ?? "")",
-                        "accessory=\(location.sourceInformation?.isProducedByAccessory.description ?? "")"
-                    ].joined(separator: ";")
+                let elapsed = location.timestamp.timeIntervalSince(workout.startDate)
+                guard elapsed >= 0, location.timestamp <= workout.endDate,
+                      location.altitude.isFinite, location.verticalAccuracy >= 0 else { continue }
+                samples.append(ElevationTimelineSample(
+                    elapsedSeconds: Int(elapsed),
+                    meters: location.altitude
                 ))
             }
         }
-        return records
+        return WorkoutElevationExport.records(
+            samples: samples,
+            startDate: workout.startDate,
+            endDate: workout.endDate
+        )
     }
 
     private func metadataDescription(_ metadata: [String: Any]?) -> String {

@@ -15,7 +15,7 @@
 		A10000000000000000000006 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006 /* RootView.swift */; };
 		A10000000000000000000008 /* OutdoorRunAnalyticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* OutdoorRunAnalyticsView.swift */; };
 		A10000000000000000000009 /* PaceCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009 /* PaceCardView.swift */; };
-		A1000000000000000000000C /* CadenceCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000C /* CadenceCardView.swift */; };
+		A1000000000000000000000C /* LatestRunVitalsCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000C /* LatestRunVitalsCardView.swift */; };
 		A1000000000000000000000D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000D /* Assets.xcassets */; };
 		A1000000000000000000000E /* HealthKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* HealthKit.framework */; };
 		A1000000000000000000000F /* Charts.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* Charts.framework */; };
@@ -50,7 +50,7 @@
 		B10000000000000000000006 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		B10000000000000000000008 /* OutdoorRunAnalyticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutdoorRunAnalyticsView.swift; sourceTree = "<group>"; };
 		B10000000000000000000009 /* PaceCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceCardView.swift; sourceTree = "<group>"; };
-		B1000000000000000000000C /* CadenceCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CadenceCardView.swift; sourceTree = "<group>"; };
+		B1000000000000000000000C /* LatestRunVitalsCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LatestRunVitalsCardView.swift; sourceTree = "<group>"; };
 		B1000000000000000000000D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B1000000000000000000000E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B1000000000000000000000F /* Fitness.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Fitness.entitlements; sourceTree = "<group>"; };
@@ -111,7 +111,7 @@
 				B10000000000000000000006 /* RootView.swift */,
 				B10000000000000000000008 /* OutdoorRunAnalyticsView.swift */,
 				B10000000000000000000009 /* PaceCardView.swift */,
-				B1000000000000000000000C /* CadenceCardView.swift */,
+				B1000000000000000000000C /* LatestRunVitalsCardView.swift */,
 				B10000000000000000000014 /* RunningEfficiencyCardView.swift */,
 				B10000000000000000000015 /* HeartRateZonesCardView.swift */,
 				B1000000000000000000001C /* HeartRateZoneAnalytics.swift */,
@@ -137,14 +137,6 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		D20000000000000000000001 /* FitnessTests */ = {
-			isa = PBXGroup;
-			children = (
-				B20000000000000000000001 /* ProductionSafetyTests.swift */,
-			);
-			path = FitnessTests;
-			sourceTree = "<group>";
-		};
 		D10000000000000000000004 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -152,6 +144,14 @@
 				B20000000000000000000002 /* FitnessTests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		D20000000000000000000001 /* FitnessTests */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000001 /* ProductionSafetyTests.swift */,
+			);
+			path = FitnessTests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -265,7 +265,7 @@
 				A10000000000000000000006 /* RootView.swift in Sources */,
 				A10000000000000000000008 /* OutdoorRunAnalyticsView.swift in Sources */,
 				A10000000000000000000009 /* PaceCardView.swift in Sources */,
-				A1000000000000000000000C /* CadenceCardView.swift in Sources */,
+				A1000000000000000000000C /* LatestRunVitalsCardView.swift in Sources */,
 				A10000000000000000000011 /* RunningEfficiencyCardView.swift in Sources */,
 				A10000000000000000000012 /* HeartRateZonesCardView.swift in Sources */,
 				A10000000000000000000013 /* OutdoorRunSupport.swift in Sources */,
@@ -344,7 +344,7 @@
 				CODE_SIGN_ENTITLEMENTS = Fitness/Fitness.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = AY2Z5C9SGH;
+				DEVELOPMENT_TEAM = W3KMV9UTJK;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Fitness/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
@@ -367,7 +367,7 @@
 				CODE_SIGN_ENTITLEMENTS = Fitness/Fitness.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = AY2Z5C9SGH;
+				DEVELOPMENT_TEAM = W3KMV9UTJK;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Fitness/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;

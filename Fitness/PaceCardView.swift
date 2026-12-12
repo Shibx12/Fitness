@@ -1,138 +1,213 @@
-import Charts
 import SwiftUI
 
 struct PaceCardView: View {
-    let splits: [KilometerSplit]
-    @State private var selectedBarIndex: Int?
-    @State private var scrollPosition: Int
-    private static let visibleCount = 10
-    private let healthOrange = Color(red: 1, green: 0.29, blue: 0)
+    private struct DayGroup: Identifiable {
+        let date: Date
+        let splits: [DistanceSplit]
+        var id: String { "day-\(date.timeIntervalSinceReferenceDate)" }
+    }
 
-    init(splits: [KilometerSplit]) {
+    let splits: [DistanceSplit]
+    private let dayGroups: [DayGroup]
+    private let average: Double?
+    private let fastest: Double?
+    private let latest: Double?
+    private let unit: RunningDistanceUnit
+    @State private var visibleItemID: String?
+    @State private var renderedDayCount = 1
+    private let historyBatchSize = 5
+
+    init(splits: [DistanceSplit]) {
         self.splits = splits
-        let initialPosition = splits.count < Self.visibleCount
-            ? Self.visibleCount - 1
-            : max(0, splits.count - 1)
-        _scrollPosition = State(initialValue: initialPosition)
+        dayGroups = Self.makeDayGroups(from: splits)
+        average = Self.averagePace(for: splits)
+        fastest = splits.map(\.paceSecondsPerUnit).min()
+        latest = Self.latestPace(in: splits)
+        unit = splits.first?.unit ?? .preferred()
     }
 
-    private var average: Double? {
-        splits.isEmpty ? nil : splits.map(\.paceSecondsPerKm).reduce(0, +) / Double(splits.count)
-    }
-
-    private var fastest: Double? { splits.map(\.paceSecondsPerKm).min() }
-    private var latest: Double? {
+    private static func latestPace(in splits: [DistanceSplit]) -> Double? {
         let workouts = Dictionary(grouping: splits, by: \.workoutID).values.compactMap {
-            workoutSplits -> (date: Date, splits: [KilometerSplit])? in
+            workoutSplits -> (date: Date, splits: [DistanceSplit])? in
             guard let date = workoutSplits.map(\.startTime).min() else { return nil }
             return (date, workoutSplits)
         }
         guard let latestSplits = workouts.max(by: { $0.date < $1.date })?.splits else {
             return nil
         }
-        return latestSplits.map(\.paceSecondsPerKm).reduce(0, +) / Double(latestSplits.count)
-    }
-    private var upperPaceMinutes: Double {
-        max(1, ceil((splits.map(\.paceSecondsPerKm).max() ?? 60) / 60))
+        return averagePace(for: latestSplits)
     }
 
-    private var paceScaleLowerBound: Double {
-        runEndMarkerMinutes * 1.35
+    private static func makeDayGroups(from splits: [DistanceSplit]) -> [DayGroup] {
+        let calendar = Calendar.autoupdatingCurrent
+        return Dictionary(grouping: splits) {
+            calendar.startOfDay(for: $0.startTime)
+        }
+        .map { date, daySplits in
+            DayGroup(date: date, splits: daySplits.sorted { $0.startTime < $1.startTime })
+        }
+        .sorted { $0.date < $1.date }
     }
 
-    private var runEndMarkerMinutes: Double {
-        -max(0.3, upperPaceMinutes * 0.048)
+    private var renderedDayGroups: [DayGroup] {
+        Array(dayGroups.suffix(max(1, renderedDayCount)))
     }
-
-    private var lastSplitIDs: Set<String> {
-        let grouped = Dictionary(grouping: splits, by: \.workoutID)
-        return Set(grouped.values.compactMap { workoutSplits in
-            workoutSplits.max { $0.kilometerIndex < $1.kilometerIndex }?.id
-        })
+    private var carouselHeight: CGFloat {
+        let group = renderedDayGroups.first { $0.id == visibleItemID }
+            ?? renderedDayGroups.last
+        guard let group else { return 0 }
+        return dayCardHeight(group) + 4
     }
 
     var body: some View {
-        AnalyticsCard(title: "配速") {
+        AnalyticsCard(title: "Summary") {
             if splits.isEmpty {
-                unavailable("没有完整的 1 公里分段")
+                unavailable("没有至少 200 米的分段")
             } else {
                 VStack(alignment: .leading, spacing: 16) {
-                    VStack(spacing: 6) {
-                        Chart {
-                            ForEach(visibleSplits, id: \.element.id) { index, split in
-                                BarMark(
-                                    x: .value("分段", displayIndex(index)),
-                                    y: .value("配速（分钟）", split.paceSecondsPerKm / 60),
-                                    width: .fixed(13)
-                                )
-                                .foregroundStyle(healthOrange)
-                                .cornerRadius(5)
-
-                                if lastSplitIDs.contains(split.id) {
-                                    PointMark(
-                                        x: .value("分段", displayIndex(index)),
-                                        y: .value("跑步结束", runEndMarkerMinutes)
-                                    )
-                                    .foregroundStyle(healthOrange)
-                                    .symbolSize(18)
-                                    .accessibilityLabel("本次跑步的最后一公里")
-                                }
-                            }
-                            if let average {
-                                RuleMark(y: .value("平均配速", average / 60))
-                                    .foregroundStyle(healthOrange)
-                                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(renderedDayGroups) { group in
+                                dayCard(group)
+                                .id(group.id)
+                                .containerRelativeFrame(.horizontal, count: 1, spacing: 12)
                             }
                         }
-                        .chartXScale(domain: -0.5...(Double(max(Self.visibleCount, splits.count)) - 0.5))
-                        .chartYScale(domain: paceScaleLowerBound...upperPaceMinutes)
-                        .chartXAxis(.hidden)
-                        .chartYAxis(.hidden)
-                        .chartScrollableAxes(.horizontal)
-                        .chartXVisibleDomain(length: Self.visibleCount)
-                        .chartScrollPosition(x: $scrollPosition)
-                        .chartXSelection(value: $selectedBarIndex)
-                        .frame(height: 190)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("配速图表")
-                        .accessibilityValue("共 \(splits.count) 个一公里分段")
-
-                        Divider()
+                        .scrollTargetLayout()
+                        .padding(.vertical, 2)
                     }
+                    .scrollIndicators(.hidden)
+                    .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+                    .scrollPosition(id: $visibleItemID, anchor: .center)
+                    .onAppear {
+                        if visibleItemID == nil {
+                            visibleItemID = renderedDayGroups.last?.id
+                        }
+                    }
+                    .onChange(of: dayGroups.last?.id) { _, latestID in
+                        renderedDayCount = dayGroups.isEmpty ? 0 : 1
+                        visibleItemID = latestID
+                    }
+                    .onChange(of: visibleItemID) { _, itemID in
+                        guard renderedDayCount > 1,
+                              itemID == renderedDayGroups.first?.id else { return }
+                        renderNextHistoryBatch()
+                    }
+                    .simultaneousGesture(historyLoadingGesture)
+                    .frame(height: carouselHeight, alignment: .top)
+                    .clipped()
+                    .animation(.smooth(duration: 0.35), value: carouselHeight)
 
+                    Divider()
                     paceSummary
                 }
             }
         }
     }
 
+    private var historyLoadingGesture: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard renderedDayCount == 1,
+                      value.translation.width > 12,
+                      abs(value.translation.width) > abs(value.translation.height) else { return }
+                renderNextHistoryBatch()
+            }
+            .onEnded { value in
+                guard value.translation.width > 36,
+                      abs(value.translation.width) > abs(value.translation.height),
+                      visibleItemID == dayGroups.last?.id,
+                      let previousDay = renderedDayGroups.dropLast().last else { return }
+                withAnimation(.snappy) {
+                    visibleItemID = previousDay.id
+                }
+            }
+    }
+
+    private func renderNextHistoryBatch() {
+        guard renderedDayCount < dayGroups.count else { return }
+        renderedDayCount = min(dayGroups.count, renderedDayCount + historyBatchSize)
+    }
+
+    private func dayCard(_ group: DayGroup) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: MetricFormatter.monthDayWeekday(group.date))
+                .font(.headline)
+
+            Divider()
+
+            LazyVStack(spacing: 0) {
+                ForEach(group.splits) { split in
+                    splitRow(split)
+                    if split.id != group.splits.last?.id {
+                        Divider()
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(
+            maxWidth: .infinity,
+            minHeight: dayCardHeight(group),
+            maxHeight: dayCardHeight(group),
+            alignment: .leading
+        )
+        .background(
+            Color(.tertiarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+    }
+
+    private func splitRow(_ split: DistanceSplit) -> some View {
+        HStack(spacing: 10) {
+            Text(verbatim: splitTitle(split))
+                .font(.subheadline.weight(.medium))
+
+            Spacer(minLength: 4)
+
+            Text(verbatim: paceTime(split.paceSecondsPerUnit))
+                .font(.subheadline.weight(.regular))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+
+            Text(verbatim: MetricFormatter.cadence(split.averageCadenceSPM))
+                .font(.subheadline.weight(.regular))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+
+            Text(verbatim: heartRate(split.averageHeartRateBPM))
+                .font(.subheadline.weight(.regular))
+                .monospacedDigit()
+                .foregroundStyle(.red)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func dayCardHeight(_ group: DayGroup) -> CGFloat {
+        let rowCount = max(group.splits.count, 1)
+        return 48 + CGFloat(rowCount) * 31
+    }
+
     private var paceSummary: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 12) {
-                paceMetric(L10n.string("平均配速"), value: MetricFormatter.pace(average))
+                paceMetric(L10n.string("平均配速"), value: MetricFormatter.pacePerUnit(average, unit: unit))
                 Spacer(minLength: 0)
-                paceMetric(L10n.string("最快配速"), value: MetricFormatter.pace(fastest))
+                paceMetric(L10n.string("最快配速"), value: MetricFormatter.pacePerUnit(fastest, unit: unit))
                 Spacer(minLength: 0)
                 paceMetric(
-                    selectedPaceTitle,
-                    value: MetricFormatter.pace(selectedSplit?.paceSecondsPerKm ?? latest),
+                    L10n.string("最近配速"),
+                    value: MetricFormatter.pacePerUnit(latest, unit: unit),
                     alignment: .trailing
                 )
             }
             VStack(alignment: .leading, spacing: 10) {
-                paceMetric(L10n.string("平均配速"), value: MetricFormatter.pace(average))
-                paceMetric(L10n.string("最快配速"), value: MetricFormatter.pace(fastest))
-                paceMetric(
-                    selectedPaceTitle,
-                    value: MetricFormatter.pace(selectedSplit?.paceSecondsPerKm ?? latest)
-                )
+                paceMetric(L10n.string("平均配速"), value: MetricFormatter.pacePerUnit(average, unit: unit))
+                paceMetric(L10n.string("最快配速"), value: MetricFormatter.pacePerUnit(fastest, unit: unit))
+                paceMetric(L10n.string("最近配速"), value: MetricFormatter.pacePerUnit(latest, unit: unit))
             }
         }
-    }
-
-    private var selectedPaceTitle: String {
-        guard let selectedSplit else { return L10n.string("最近配速") }
-        return L10n.string("\(MetricFormatter.monthDay(selectedSplit.startTime))配速")
     }
 
     private func paceMetric(
@@ -153,30 +228,31 @@ struct PaceCardView: View {
         }
     }
 
-    private func displayIndex(_ index: Int) -> Int {
-        splits.count < Self.visibleCount ? Self.visibleCount - splits.count + index : index
-    }
-
-    private var selectedSplit: KilometerSplit? {
-        guard let selectedBarIndex else { return nil }
-        let index = splits.count < Self.visibleCount
-            ? selectedBarIndex - (Self.visibleCount - splits.count)
-            : selectedBarIndex
-        guard splits.indices.contains(index) else { return nil }
-        return splits[index]
-    }
-
-    private var visibleSplits: [(offset: Int, element: KilometerSplit)] {
-        guard splits.count > Self.visibleCount else { return Array(splits.enumerated()) }
-        let range = ChartWindow.range(
-            itemCount: splits.count,
-            visibleCount: Self.visibleCount,
-            scrollPosition: scrollPosition,
-            padding: 6
-        )
-        return splits[range].enumerated().map {
-            (offset: range.lowerBound + $0.offset, element: $0.element)
+    private func splitTitle(_ split: DistanceSplit) -> String {
+        switch split.unit {
+        case .kilometer:
+            L10n.string("第 \(split.splitIndex) 公里")
+        case .mile:
+            L10n.string("第 \(split.splitIndex) 英里")
         }
+    }
+
+    private func paceTime(_ seconds: Double) -> String {
+        let rounded = max(0, Int(seconds.rounded()))
+        return "\(rounded / 60):\(String(format: "%02d", rounded % 60))"
+    }
+
+    private func heartRate(_ value: Double?) -> String {
+        guard let value, value.isFinite, value > 0 else { return "— bpm" }
+        return "\(Int(value.rounded())) bpm"
+    }
+
+    private static func averagePace(for splits: [DistanceSplit]) -> Double? {
+        guard let unit = splits.first?.unit else { return nil }
+        let distance = splits.reduce(0) { $0 + $1.distanceMeters }
+        let duration = splits.reduce(0) { $0 + $1.endTime.timeIntervalSince($1.startTime) }
+        guard distance > 0, duration > 0 else { return nil }
+        return duration * unit.metersPerUnit / distance
     }
 
     private func unavailable(_ text: LocalizedStringResource) -> some View {

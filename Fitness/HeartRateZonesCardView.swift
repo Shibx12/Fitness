@@ -132,17 +132,6 @@ struct HeartRateZonesCardView: View {
                     .transition(reduceMotion ? .identity : .opacity)
                 }
 
-                if analysis.hasConfigurationVariation {
-                    Text("所选跑步的 Apple Watch 区间边界或配置存在变化")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-
-                if analysis.workoutCountWithoutZones > 0 {
-                    Text("\(analysis.workoutCountWithoutZones) 次跑步没有可用的 Apple Watch 心率区间数据")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
             }
         }
     }

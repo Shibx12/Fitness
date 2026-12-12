@@ -22,6 +22,7 @@
       }
     },
     "%@ 公里" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -67,17 +68,8 @@
         }
       }
     },
-    "%@步频" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ Cadence"
-          }
-        }
-      }
-    },
     "%@配速" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -98,6 +90,7 @@
       }
     },
     "%lld spm" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -129,16 +122,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$lld 小时 %2$lld 分钟"
-          }
-        }
-      }
-    },
-    "%lld 次跑步没有可用的 Apple Watch 心率区间数据" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld runs have no Apple Watch heart rate zone data available"
           }
         }
       }
@@ -215,6 +198,9 @@
         }
       }
     },
+    "Summary" : {
+
+    },
     "低于 %lld bpm" : {
       "localizations" : {
         "en" : {
@@ -256,6 +242,7 @@
       }
     },
     "公里" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -265,22 +252,13 @@
         }
       }
     },
-    "共 %lld 个一公里分段" : {
+    "共 %lld 个 %@ 分段" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld one-kilometer splits"
-          }
-        }
-      }
-    },
-    "共 %lld 个分钟数据点" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld minute data points"
+            "value" : "%1$lld %2$@ splits"
           }
         }
       }
@@ -295,22 +273,42 @@
         }
       }
     },
-    "最快步频" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Highest Cadence"
-          }
-        }
-      }
-    },
     "最快配速" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fastest Pace"
+          }
+        }
+      }
+    },
+    "最近 10 次跑步" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent 10 Runs"
+          }
+        }
+      }
+    },
+    "最近 15 次跑步" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent 15 Runs"
+          }
+        }
+      }
+    },
+    "最近 30 次跑步" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent 30 Runs"
           }
         }
       }
@@ -346,16 +344,6 @@
         }
       }
     },
-    "最近步频" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Latest Cadence"
-          }
-        }
-      }
-    },
     "最近配速" : {
       "localizations" : {
         "en" : {
@@ -377,6 +365,7 @@
       }
     },
     "分段" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -447,6 +436,7 @@
       }
     },
     "取消全选" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -522,16 +512,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Selected"
-          }
-        }
-      }
-    },
-    "平均步频" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Average Cadence"
           }
         }
       }
@@ -619,21 +599,21 @@
         }
       }
     },
+    "所有跑步" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Runs"
+          }
+        }
+      }
+    },
     "所选值" : {
 
     },
     "所选时间" : {
 
-    },
-    "所选跑步的 Apple Watch 区间边界或配置存在变化" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Watch zone boundaries or configurations vary across the selected runs"
-          }
-        }
-      }
     },
     "无法导出跑步数据" : {
       "localizations" : {
@@ -676,6 +656,7 @@
       }
     },
     "时间" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -765,22 +746,13 @@
         }
       }
     },
-    "本次跑步的最后一个步频" : {
+    "本次跑步的最后一个分段" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Last cadence reading for this run"
-          }
-        }
-      }
-    },
-    "本次跑步的最后一公里" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last kilometer of this run"
+            "value" : "Last split of this run"
           }
         }
       }
@@ -855,52 +827,22 @@
         }
       }
     },
-    "步频" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cadence"
-          }
-        }
-      }
-    },
-    "步频图表" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cadence chart"
-          }
-        }
-      }
-    },
-    "没有可用的步频数据" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No cadence data available"
-          }
-        }
-      }
-    },
-    "没有完整的 1 公里分段" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No complete 1 km splits"
-          }
-        }
-      }
-    },
     "没有户外跑步数据" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No Outdoor Running Data"
+          }
+        }
+      }
+    },
+    "没有至少 200 米的分段" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No segment of at least 200 m"
           }
         }
       }
@@ -930,6 +872,26 @@
     },
     "秒" : {
 
+    },
+    "第 %lld 公里" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilometer %lld"
+          }
+        }
+      }
+    },
+    "第 %lld 英里" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mile %lld"
+          }
+        }
+      }
     },
     "请稍后重试。" : {
       "localizations" : {
@@ -982,11 +944,22 @@
       }
     },
     "跑步结束" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "End of Run"
+          }
+        }
+      }
+    },
+    "过去一年" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Past Year"
           }
         }
       }
@@ -1022,6 +995,7 @@
       }
     },
     "配速（分钟）" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1035,6 +1009,7 @@
 
     },
     "配速图表" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {

@@ -24,7 +24,6 @@ struct OutdoorRunAnalyticsView: View {
                 LatestRunVitalsCardView(runs: selectedRuns)
                 PaceCardView(splits: selectedRuns.splits)
                 RunningEfficiencyCardView(runs: selectedRuns)
-                CadenceCardView(runs: selectedRuns)
             }
             .padding()
         }
@@ -48,22 +47,11 @@ struct OutdoorRunAnalyticsView: View {
         .fullScreenCover(isPresented: $showsRunFilter) {
             RunFilterView(runs: runs, includedRunIDs: $includedRunIDs)
         }
-        .onAppear {
-            RunSelectionPreferences.saveSelectedRunIDs(
-                includedRunIDs,
-                availableRunIDs: allRunIDs
-            )
-        }
-        .onChange(of: allRunIDs) { previousRunIDs, currentRunIDs in
-            let newlyAvailableRunIDs = currentRunIDs.subtracting(previousRunIDs)
-            let updatedSelection = includedRunIDs
-                .intersection(currentRunIDs)
-                .union(newlyAvailableRunIDs)
-            includedRunIDs = updatedSelection
-            RunSelectionPreferences.saveSelectedRunIDs(
-                updatedSelection,
+        .onChange(of: allRunIDs) { _, currentRunIDs in
+            let updatedSelection = RunSelectionPreferences.loadSelectedRunIDs(
                 availableRunIDs: currentRunIDs
             )
+            includedRunIDs = updatedSelection
         }
         .onChange(of: includedRunIDs) { _, selectedIDs in
             RunSelectionPreferences.saveSelectedRunIDs(
@@ -130,6 +118,8 @@ private struct WeeklyRunSummaryView: View {
         weeklyRuns.reduce(0) { $0 + $1.duration }
     }
 
+    private var distanceUnit: RunningDistanceUnit { .preferred() }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
@@ -161,23 +151,27 @@ private struct WeeklyRunSummaryView: View {
     private var weeklyMetrics: some View {
                 metric(
                     title: L10n.string("全部跑量"),
-                    value: totalDistanceKilometers.formatted(
+                    value: distanceUnit.distance(fromKilometers: totalDistanceKilometers).formatted(
                         .number.precision(.fractionLength(1)).locale(.autoupdatingCurrent)
                     ),
-                    unit: L10n.string("公里"),
-                    accessibilityValue: L10n.string(
-                        "\(totalDistanceKilometers, format: .number.precision(.fractionLength(1))) 公里"
+                    unit: distanceUnit.symbol,
+                    accessibilityValue: MetricFormatter.distance(
+                        kilometers: totalDistanceKilometers,
+                        unit: distanceUnit,
+                        fractionLength: 1
                     )
                 )
 
                 metric(
                     title: weeklyDistanceTitle,
-                    value: distanceKilometers.formatted(
+                    value: distanceUnit.distance(fromKilometers: distanceKilometers).formatted(
                         .number.precision(.fractionLength(1)).locale(.autoupdatingCurrent)
                     ),
-                    unit: L10n.string("公里"),
-                    accessibilityValue: L10n.string(
-                        "\(distanceKilometers, format: .number.precision(.fractionLength(1))) 公里"
+                    unit: distanceUnit.symbol,
+                    accessibilityValue: MetricFormatter.distance(
+                        kilometers: distanceKilometers,
+                        unit: distanceUnit,
+                        fractionLength: 1
                     )
                 )
 
@@ -351,6 +345,7 @@ private struct RunFilterView: View {
     @State private var exportTask: Task<Void, Never>?
     @State private var isExporting = false
     @State private var exportErrorMessage: String?
+    @State private var showsSelectionPopover = false
 
     var body: some View {
         NavigationStack {
@@ -395,19 +390,16 @@ private struct RunFilterView: View {
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button {
-                        if allRunsSelected {
-                            includedRunIDs.removeAll()
-                        } else {
-                            includedRunIDs = Set(runs.map(\.id))
-                        }
+                        showsSelectionPopover.toggle()
                     } label: {
-                        Label(
-                            allRunsSelected ? L10n.string("取消全选") : L10n.string("全选"),
-                            systemImage: allRunsSelected ? "circle" : "checkmark.circle"
-                        )
+                        Label("全选", systemImage: "checkmark.circle")
                     }
                     .tint(.blue)
                     .disabled(runs.isEmpty)
+                    .popover(isPresented: $showsSelectionPopover, arrowEdge: .bottom) {
+                        selectionPopover
+                            .presentationCompactAdaptation(.popover)
+                    }
 
                     Button(action: exportSelectedRuns) {
                         if isExporting {
@@ -438,6 +430,40 @@ private struct RunFilterView: View {
             exportTask?.cancel()
             removeExportFile()
         }
+    }
+
+    private var selectionPopover: some View {
+        VStack(spacing: 0) {
+            selectionOption("最近 10 次跑步") { selectRecentRuns(10) }
+            Divider()
+            selectionOption("最近 15 次跑步") { selectRecentRuns(15) }
+            Divider()
+            selectionOption("最近 30 次跑步") { selectRecentRuns(30) }
+            Divider()
+            selectionOption("过去一年") { selectPastYearRuns() }
+            Divider()
+            selectionOption("所有跑步") {
+                includedRunIDs = Set(runs.map(\.id))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(minWidth: 220)
+    }
+
+    private func selectionOption(
+        _ title: LocalizedStringKey,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            action()
+            showsSelectionPopover = false
+        } label: {
+            Text(title)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -486,8 +512,19 @@ private struct RunFilterView: View {
         "\(MetricFormatter.date(run.startDate))，\(duration(run.duration))，\(distance(run.distanceKm))"
     }
 
-    private var allRunsSelected: Bool {
-        !runs.isEmpty && includedRunIDs.count == runs.count
+    private func selectRecentRuns(_ count: Int) {
+        let recentRuns = runs.sorted { $0.startDate > $1.startDate }.prefix(count)
+        includedRunIDs = Set(recentRuns.map(\.id))
+    }
+
+    private func selectPastYearRuns() {
+        let now = Date()
+        guard let start = Calendar.autoupdatingCurrent.date(byAdding: .year, value: -1, to: now) else {
+            return
+        }
+        includedRunIDs = Set(runs.filter {
+            $0.startDate >= start && $0.startDate <= now
+        }.map(\.id))
     }
 
     private func toggle(_ id: UUID) {
@@ -499,7 +536,7 @@ private struct RunFilterView: View {
     }
 
     private func distance(_ kilometers: Double) -> String {
-        "\(kilometers.formatted(.number.precision(.fractionLength(2)).locale(.autoupdatingCurrent))) km"
+        MetricFormatter.distance(kilometers: kilometers)
     }
 
     private func duration(_ interval: TimeInterval) -> String {

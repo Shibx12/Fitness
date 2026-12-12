@@ -15,7 +15,7 @@ The goal is simple: show the numbers that help explain a run without making the 
 - **Weekly training summary** — total distance, distance this week, running time, and active days.
 - **Apple Watch heart-rate zones** — time and percentage in each recorded zone across 7 days, 30 days, or the full history.
 - **Latest-run timeline** — heart rate, pace, and route elevation plotted over the same run.
-- **Pace** — per-kilometre splits with average, fastest, and latest pace.
+- **Pace** — kilometre or mile splits, selected from the iPhone measurement setting, with average, fastest, and latest pace. A final partial split is included from 200 metres onward.
 - **Running efficiency** — speed relative to heart rate, tracked over time. A higher value means more speed for each heartbeat; it is most useful for comparing similar runs under similar conditions.
 - **Cadence** — steps per minute throughout each run, plus average, highest, and latest values.
 - **Run selection and CSV export** — include only the workouts you want to compare, then export the selected HealthKit data when needed.
@@ -43,6 +43,10 @@ SwiftUI + Swift Charts ── interactive analytics cards
 The app uses the heart-rate-zone configuration stored with each Apple workout. It does not estimate zones from age or maximum heart rate, and it does not invent missing zone data. If selected workouts use different zone boundaries, the interface says so.
 
 Running efficiency is calculated as average running speed in kilometres per hour divided by average heart rate in beats per minute. The calculation excludes the first two minutes, pause periods, invalid samples, and statistical outliers. It is a trend indicator, not a medical measurement or a substitute for pace, perceived effort, terrain, or weather.
+
+Distances, pace, elevation, and displayed efficiency values follow the iPhone measurement setting. HealthKit values and CSV exports remain metric so exported data has stable units across devices.
+
+CSV exports omit GPS coordinates and individual route points. They retain minute-level elevation averages and ranges, plus estimated elevation gain and loss calculated from adjacent minute averages; gaps in route coverage are excluded. Matching workout summaries and heart-rate zones are merged into the processed records, and identical exported raw rows are included only once. Raw heart-rate, speed, and step samples remain available.
 
 ## Privacy
 

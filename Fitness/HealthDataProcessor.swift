@@ -2,13 +2,20 @@ import Foundation
 import HealthKit
 
 enum HealthDataProcessor {
-    static func kilometerSplits(
+    static func distanceSplits(
         workoutID: UUID,
         workoutStart: Date,
         workoutEnd: Date,
-        samples: [HKQuantitySample]
-    ) -> [KilometerSplit] {
-        let unit = HKUnit.meter()
+        samples: [HKQuantitySample],
+        heartRateSamples: [HKQuantitySample] = [],
+        cadenceSamples: [MinuteCadence] = [],
+        unit: RunningDistanceUnit
+    ) -> [DistanceSplit] {
+        let meterUnit = HKUnit.meter()
+        let bpmUnit = HKUnit.count().unitDivided(by: .minute())
+        let heartRates = unique(heartRateSamples)
+            .filter { $0.startDate >= workoutStart && $0.startDate < workoutEnd }
+            .sorted { $0.startDate < $1.startDate }
         let segments = unique(samples)
             .sorted { $0.startDate < $1.startDate }
             .compactMap { sample -> (Date, Date, Double)? in
@@ -18,21 +25,22 @@ enum HealthDataProcessor {
                 let originalDuration = sample.endDate.timeIntervalSince(sample.startDate)
                 let overlap = end.timeIntervalSince(start)
                 let ratio = originalDuration > 0 ? overlap / originalDuration : 1
-                let meters = sample.quantity.doubleValue(for: unit) * ratio
+                let meters = sample.quantity.doubleValue(for: meterUnit) * ratio
                 return meters > 0 ? (start, end, meters) : nil
             }
 
-        var result: [KilometerSplit] = []
+        var result: [DistanceSplit] = []
         var cumulativeMeters = 0.0
         var previousBoundary = workoutStart
-        var nextBoundaryMeters = 1_000.0
+        var nextBoundaryMeters = unit.metersPerUnit
+        var finalDistanceDate = workoutStart
 
         for segment in segments {
             let before = cumulativeMeters
             let after = before + segment.2
 
             // Distance is assumed to accrue evenly within each HealthKit sample;
-            // this interpolates the timestamp when an exact kilometer is crossed.
+            // this interpolates the timestamp when an exact unit boundary is crossed.
             while nextBoundaryMeters <= after {
                 let fraction = (nextBoundaryMeters - before) / segment.2
                 let boundary = segment.0.addingTimeInterval(
@@ -40,20 +48,99 @@ enum HealthDataProcessor {
                 )
                 let duration = boundary.timeIntervalSince(previousBoundary)
                 if duration > 0 {
-                    result.append(KilometerSplit(
+                    result.append(DistanceSplit(
                         workoutID: workoutID,
-                        kilometerIndex: result.count + 1,
+                        splitIndex: result.count + 1,
                         startTime: previousBoundary,
                         endTime: boundary,
-                        paceSecondsPerKm: duration
+                        distanceMeters: unit.metersPerUnit,
+                        paceSecondsPerUnit: duration,
+                        averageCadenceSPM: splitAverageCadence(
+                            start: previousBoundary,
+                            end: boundary,
+                            workoutStart: workoutStart,
+                            samples: cadenceSamples
+                        ),
+                        averageHeartRateBPM: splitAverageHeartRate(
+                            start: previousBoundary,
+                            end: boundary,
+                            samples: heartRates,
+                            unit: bpmUnit
+                        ),
+                        unit: unit
                     ))
                 }
                 previousBoundary = boundary
-                nextBoundaryMeters += 1_000
+                nextBoundaryMeters += unit.metersPerUnit
             }
             cumulativeMeters = after
+            finalDistanceDate = max(finalDistanceDate, segment.1)
+        }
+
+        let completedDistance = Double(result.count) * unit.metersPerUnit
+        let remainingMeters = cumulativeMeters - completedDistance
+        if remainingMeters >= 200 {
+            let duration = finalDistanceDate.timeIntervalSince(previousBoundary)
+            if duration > 0 {
+                result.append(DistanceSplit(
+                    workoutID: workoutID,
+                    splitIndex: result.count + 1,
+                    startTime: previousBoundary,
+                    endTime: finalDistanceDate,
+                    distanceMeters: remainingMeters,
+                    paceSecondsPerUnit: duration * unit.metersPerUnit / remainingMeters,
+                    averageCadenceSPM: splitAverageCadence(
+                        start: previousBoundary,
+                        end: finalDistanceDate,
+                        workoutStart: workoutStart,
+                        samples: cadenceSamples
+                    ),
+                    averageHeartRateBPM: splitAverageHeartRate(
+                        start: previousBoundary,
+                        end: finalDistanceDate,
+                        samples: heartRates,
+                        unit: bpmUnit
+                    ),
+                    unit: unit
+                ))
+            }
         }
         return result
+    }
+
+    private static func splitAverageCadence(
+        start: Date,
+        end: Date,
+        workoutStart: Date,
+        samples: [MinuteCadence]
+    ) -> Double? {
+        let weightedValues = samples.compactMap { sample -> (Double, TimeInterval)? in
+            let minuteStart = workoutStart.addingTimeInterval(
+                Double(sample.elapsedMinute - 1) * 60
+            )
+            let minuteEnd = minuteStart.addingTimeInterval(60)
+            let overlapStart = max(start, minuteStart)
+            let overlapEnd = min(end, minuteEnd)
+            let measuredDuration = overlapEnd.timeIntervalSince(overlapStart) * sample.coverage
+            guard measuredDuration > 0,
+                  sample.stepsPerMinute.isFinite,
+                  sample.stepsPerMinute > 0 else { return nil }
+            return (sample.stepsPerMinute, measuredDuration)
+        }
+        return weightedMean(weightedValues)
+    }
+
+    private static func splitAverageHeartRate(
+        start: Date,
+        end: Date,
+        samples: [HKQuantitySample],
+        unit: HKUnit
+    ) -> Double? {
+        let values = samples
+            .filter { $0.startDate >= start && $0.startDate < end }
+            .map { $0.quantity.doubleValue(for: unit) }
+            .filter { $0.isFinite && $0 > 0 }
+        return mean(values)
     }
 
     static func minuteHeartRate(

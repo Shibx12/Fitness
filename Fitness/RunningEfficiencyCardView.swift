@@ -2,10 +2,6 @@ import Charts
 import SwiftUI
 
 struct RunningEfficiencyCardView: View {
-    let runs: [OutdoorRun]
-    @State private var selectedDate: Date?
-    private let healthOrange = Color(red: 1, green: 0.29, blue: 0)
-
     private struct EfficiencyPoint: Identifiable {
         let run: OutdoorRun
         let value: Double
@@ -14,13 +10,26 @@ struct RunningEfficiencyCardView: View {
         var date: Date { run.startDate }
     }
 
-    private var points: [EfficiencyPoint] {
-        runs.compactMap { run in
+    @State private var selectedDate: Date?
+    private let healthOrange = Color(red: 1, green: 0.29, blue: 0)
+    private let distanceUnit: RunningDistanceUnit
+    private let points: [EfficiencyPoint]
+    private let chartDomain: ClosedRange<Double>
+
+    init(runs: [OutdoorRun]) {
+        let unit = RunningDistanceUnit.preferred()
+        let points = runs.compactMap { run -> EfficiencyPoint? in
             guard run.runningEfficiency.status == .available,
                   let value = run.runningEfficiency.value else { return nil }
-            return EfficiencyPoint(run: run, value: value)
+            return EfficiencyPoint(
+                run: run,
+                value: unit.speed(fromKilometersPerHour: value)
+            )
         }
         .sorted { $0.date < $1.date }
+        distanceUnit = unit
+        self.points = points
+        chartDomain = Self.efficiencyDomain(for: points)
     }
 
     var body: some View {
@@ -48,7 +57,7 @@ struct RunningEfficiencyCardView: View {
                         .foregroundStyle(healthOrange)
                         .symbolSize(48)
                     }
-                    .chartYScale(domain: efficiencyDomain(for: chartPoints))
+                    .chartYScale(domain: chartDomain)
                     .chartXAxis {
                         AxisMarks(values: .automatic(desiredCount: 4)) { value in
                             AxisValueLabel {
@@ -96,7 +105,7 @@ struct RunningEfficiencyCardView: View {
         }
     }
 
-    private func efficiencyDomain(for points: [EfficiencyPoint]) -> ClosedRange<Double> {
+    private static func efficiencyDomain(for points: [EfficiencyPoint]) -> ClosedRange<Double> {
         guard let minimum = points.map(\.value).min(),
               let maximum = points.map(\.value).max() else { return 0...1 }
         let span = max(0.002, maximum - minimum)
@@ -112,6 +121,12 @@ struct RunningEfficiencyCardView: View {
               let heartRate = value.averageHeartRateBPM else {
             return L10n.string("心率或速度数据不足")
         }
-        return String(format: "%.1f km/h · %.0f bpm", speed, heartRate)
+        let displayedSpeed = distanceUnit.speed(fromKilometersPerHour: speed)
+        return String(
+            format: "%.1f %@ · %.0f bpm",
+            displayedSpeed,
+            distanceUnit.speedSymbol,
+            heartRate
+        )
     }
 }

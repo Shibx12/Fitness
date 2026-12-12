@@ -30,8 +30,7 @@ enum OutdoorRunCSVExporter {
             "duration_seconds", "metric", "interval_index", "elapsed_seconds",
             "value", "minimum", "maximum", "unit", "status",
             "average_speed_kmh", "average_heart_rate_bpm", "record_kind",
-            "record_start_date", "record_end_date", "source_name",
-            "source_bundle_identifier", "device", "details"
+            "record_start_date", "record_end_date", "details"
         ]
         let iso8601 = ISO8601DateFormatter()
         let url = FileManager.default.temporaryDirectory
@@ -47,7 +46,10 @@ enum OutdoorRunCSVExporter {
 
             for run in runs.sorted(by: { $0.startDate < $1.startDate }) {
                 try Task.checkCancellation()
-                try write(try runRows(run, iso8601: iso8601), to: handle)
+                let summaries = healthData.filter { $0.workoutID == run.id }.flatMap(\.records).filter {
+                    isDuplicateSummary($0, run: run)
+                }
+                try write(try runRows(run, summaries: summaries, iso8601: iso8601), to: handle)
             }
             let runOrder = Dictionary(
                 uniqueKeysWithValues: runs.sorted(by: { $0.startDate < $1.startDate })
@@ -59,7 +61,8 @@ enum OutdoorRunCSVExporter {
                     < runOrder[$1.workoutID, default: .max]
             }) {
                 try Task.checkCancellation()
-                try write(try healthDataRows(workout, iso8601: iso8601), to: handle)
+                let run = runs.first { $0.id == workout.workoutID }
+                try write(try healthDataRows(workout, run: run, iso8601: iso8601), to: handle)
             }
 
             try FileManager.default.setAttributes(
@@ -75,6 +78,7 @@ enum OutdoorRunCSVExporter {
 
     private static func runRows(
         _ run: OutdoorRun,
+        summaries: [WorkoutHealthRecord],
         iso8601: ISO8601DateFormatter
     ) throws -> String {
         var rows: [String] = []
@@ -85,14 +89,17 @@ enum OutdoorRunCSVExporter {
                 decimal(run.distanceKm, places: 3),
                 decimal(run.duration, places: 1)
             ]
-            rows.append(csvRow(common + ["workout", "", "", "", "", "", "", "", "", ""] + emptyRawColumns))
+            rows.append(csvRow(common + ["workout", "", "", "", "", "", "", "", "", ""]
+                + ["", "", "", Set(summaries.map { exportDetails($0.details) })
+                    .filter { !$0.isEmpty }.sorted().joined(separator: ";")]))
 
-            for split in run.kilometerSplits {
+            for split in run.distanceSplits {
                 try Task.checkCancellation()
                 let elapsed = split.endTime.timeIntervalSince(run.startDate)
                 rows.append(csvRow(common + [
-                    "pace", String(split.kilometerIndex), decimal(elapsed, places: 1),
-                    decimal(split.paceSecondsPerKm, places: 2), "", "", "sec/km", "", "", ""
+                    "pace", String(split.splitIndex), decimal(elapsed, places: 1),
+                    decimal(split.paceSecondsPerUnit, places: 2), "", "",
+                    "sec/\(split.unit.symbol)", "", "", ""
                 ] + emptyRawColumns))
             }
 
@@ -123,7 +130,7 @@ enum OutdoorRunCSVExporter {
                     optionalDecimal(zone.minimumBPM, places: 1),
                     optionalDecimal(zone.maximumBPM, places: 1),
                     "seconds", "apple_workout_zone", "", ""
-                ] + emptyRawColumns))
+                ] + ["", "", "", "configuration_source=\(run.heartRateZoneConfiguration?.source.rawValue ?? "unknown")"]))
             }
 
             for cadence in run.minuteCadenceData {
@@ -147,17 +154,66 @@ enum OutdoorRunCSVExporter {
         return rows.joined(separator: "\r\n") + "\r\n"
     }
 
-    private static let emptyRawColumns = Array(repeating: "", count: 7)
+    private static let emptyRawColumns = Array(repeating: "", count: 4)
+
+    private static let excludedMetrics: Set<String> = [
+        "HKQuantityTypeIdentifierAppleStandTime",
+        "HKQuantityTypeIdentifierFlightsClimbed",
+        "HKQuantityTypeIdentifierBasalEnergyBurned"
+    ]
+
+    private static let excludedDetailKeys: Set<String> = [
+        "sample_uuid", "route_uuid", "activity_uuid",
+        "source_version", "product_type", "os_version",
+        "horizontal_accuracy_m", "vertical_accuracy_m", "speed_accuracy_mps",
+        "course_degrees", "course_accuracy_degrees", "floor", "simulated", "accessory",
+        "latitude", "longitude"
+    ]
+
+    private static func exportDetails(_ details: String) -> String {
+        details.split(separator: ";", omittingEmptySubsequences: false)
+            .filter { field in
+                let key = field.split(separator: "=", maxSplits: 1).first.map(String.init) ?? ""
+                return !excludedDetailKeys.contains(key.trimmingCharacters(in: .whitespaces))
+            }
+            .joined(separator: ";")
+    }
 
     private static func healthDataRows(
         _ workout: WorkoutHealthExport,
+        run: OutdoorRun?,
         iso8601: ISO8601DateFormatter
     ) throws -> String {
         var rows: [String] = []
+        var emittedRows: Set<String> = []
         rows.reserveCapacity(workout.records.count)
         for record in workout.records {
             try Task.checkCancellation()
-            rows.append(csvRow([
+            guard !excludedMetrics.contains(record.metric) else { continue }
+            guard record.kind != .routePoint, record.metric != "workout_route" else { continue }
+            if let run {
+                if isDuplicateSummary(record, run: run) { continue }
+                if record.kind == .heartRateZone,
+                   let configuration = run.heartRateZoneConfiguration,
+                   record.details == "configuration_source=\(configuration.source.rawValue)",
+                   configuration.zones.contains(where: {
+                       record.metric == "apple_workout_zone_\($0.number)"
+                           && record.value == $0.duration
+                           && record.minimum == $0.minimumBPM
+                           && record.maximum == $0.maximumBPM
+                           && record.startDate == run.startDate
+                           && record.endDate == run.endDate
+                           && record.unit == "seconds; bounds=bpm"
+                   }) {
+                    continue
+                }
+            }
+            if record.kind == .metadata,
+               let key = record.metric.split(separator: ".").last,
+               excludedDetailKeys.contains(String(key)) {
+                continue
+            }
+            let row = csvRow([
                 workout.workoutID.uuidString,
                 "", "", "", "",
                 record.metric,
@@ -166,19 +222,27 @@ enum OutdoorRunCSVExporter {
                 optionalDecimal(record.minimum, places: 8),
                 optionalDecimal(record.maximum, places: 8),
                 record.unit,
-                "healthkit_raw",
+                ["elevation_minute", "estimated_elevation_gain", "estimated_elevation_loss"]
+                    .contains(record.metric) ? "derived_route" : "healthkit_raw",
                 "", "",
                 record.kind.rawValue,
                 record.startDate.map(iso8601.string(from:)) ?? "",
                 record.endDate.map(iso8601.string(from:)) ?? "",
-                record.sourceName,
-                record.sourceBundleIdentifier,
-                record.device,
-                record.details
-            ]))
+                exportDetails(record.details)
+            ])
+            if emittedRows.insert(row).inserted {
+                rows.append(row)
+            }
         }
         guard !rows.isEmpty else { return "" }
         return rows.joined(separator: "\r\n") + "\r\n"
+    }
+
+    private static func isDuplicateSummary(_ record: WorkoutHealthRecord, run: OutdoorRun) -> Bool {
+        record.kind == .workout && record.metric == "workout_summary"
+            && record.startDate == run.startDate && record.endDate == run.endDate
+            && record.value == run.duration && record.unit == "seconds"
+            && record.minimum == nil && record.maximum == nil
     }
 
     private static func write(_ string: String, to handle: FileHandle) throws {
@@ -233,9 +297,17 @@ enum RunSelectionPreferences {
         _ selectedRunIDs: Set<UUID>,
         availableRunIDs: Set<UUID>
     ) {
+        let previousSnapshot = UserDefaults.standard.data(forKey: snapshotKey)
+            .flatMap { try? PropertyListDecoder().decode(Snapshot.self, from: $0) }
+        let temporarilyUnavailableIDs = previousSnapshot?.availableRunIDs
+            .subtracting(availableRunIDs) ?? []
+        let preservedSelectedIDs = previousSnapshot?.selectedRunIDs
+            .intersection(temporarilyUnavailableIDs) ?? []
         let snapshot = Snapshot(
-            selectedRunIDs: selectedRunIDs.intersection(availableRunIDs),
-            availableRunIDs: availableRunIDs
+            selectedRunIDs: selectedRunIDs
+                .intersection(availableRunIDs)
+                .union(preservedSelectedIDs),
+            availableRunIDs: availableRunIDs.union(temporarilyUnavailableIDs)
         )
         guard let data = try? PropertyListEncoder().encode(snapshot) else { return }
         UserDefaults.standard.set(data, forKey: snapshotKey)
