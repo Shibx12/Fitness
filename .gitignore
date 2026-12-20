@@ -3,5 +3,5 @@ DerivedData/
 *.xcresult
 *.xccovarchive
 *.xccovreport
-Fitness.xcodeproj/xcuserdata/
-Fitness.xcodeproj/project.xcworkspace/xcuserdata/
+xcuserdata/
+*.xcuserstate
