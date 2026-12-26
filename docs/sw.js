@@ -1,7 +1,8 @@
-const version = "fitness-runs-4";
+const version = "fitness-runs-5";
 const files = [
   "./",
   "app.mjs",
+  "shortcut.mjs",
   "sync.mjs",
   "data.mjs",
   "style.css",
@@ -9,7 +10,7 @@ const files = [
   "icon.png",
 ];
 self.addEventListener("install", (e) =>
-  e.waitUntil(caches.open(version).then((c) => c.addAll(files))),
+  e.waitUntil(caches.open(version).then((c) => c.addAll(files)).then(() => self.skipWaiting())),
 );
 self.addEventListener("activate", (e) =>
   e.waitUntil(

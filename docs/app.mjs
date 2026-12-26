@@ -1,3 +1,4 @@
+import { parseShortcut } from "./shortcut.mjs";
 import {synchronize} from "./sync.mjs";
 import { clean, read, parse, merge } from "./data.mjs";
 const $ = (id) => document.getElementById(id);
@@ -308,7 +309,7 @@ function render() {
     );
   if (trend.length) chart("trend", trend, "#ff8022", (v) => v.toFixed(4), date);
 }
-function save(incoming, remove = false, synced = false) {
+function save(incoming, remove = false, synced = false, skipped = 0) {
   const tx = db.transaction("runs", "readwrite"),
     store = tx.objectStore("runs");
   const req = store.getAll();
@@ -326,7 +327,9 @@ function save(incoming, remove = false, synced = false) {
       panel.close();
       render();
       if (synced) {
-        $("status").textContent = "加密同步成功 · 共 " + runs.length + " 次";
+        $("status").textContent = runs.length
+          ? "加密同步成功 · 共 " + runs.length + " 次"
+          : "密钥验证通过。本机和云端暂无跑步记录，请运行快捷指令或导入健康包。";
         return;
       }
       $("status").textContent = remove
@@ -336,6 +339,7 @@ function save(incoming, remove = false, synced = false) {
           " 次 · 本机共 " +
           runs.length +
           " 次";
+      if (skipped) $("status").textContent += " · 跳过 " + skipped + " 条不完整记录";
       if (!remove && remembered()) syncCloud(true);
     };
   };
@@ -498,6 +502,39 @@ board.onclick = (e) => {
   else return;
   render();
 };
+// Clear the fragment immediately, including when local storage isn't ready.
+function takeFragment() {
+  const hash = location.hash;
+  if (!hash.startsWith("#fitness1.")) return "";
+  history.replaceState(null, "", location.pathname + location.search);
+  return hash;
+}
+let pendingShortcut = takeFragment();
+let loaded = false;
+const pairing = "fitness.shortcut.id";
+function receiveShortcut(hash) {
+  if (!hash) return;
+  if (!loaded) { pendingShortcut = hash; return; }
+  if (syncing || panel.open) return message("请完成当前操作，再运行快捷指令。");
+  try {
+    const {id, runs: incoming, skipped} = parseShortcut(hash);
+    if (localStorage.getItem(pairing) !== id) {
+      const sample = incoming[0];
+      if (!confirm("这是你刚运行的「Fitness 跑步同步」吗？\n将导入 " + incoming.length +
+        " 次跑步，最近一次 " + date(sample.t) + "，" + sample.km.toFixed(2) + " 公里。\n" +
+        "仅在数据正确时允许。以后此指令将自动导入。" +
+        (remembered() ? "已开启加密云同步。" : "当前只保存在此浏览器。")))
+        return message("已取消，没有导入。");
+      localStorage.setItem(pairing, id);
+    }
+    save(incoming,false,false,skipped);
+  } catch (e) { message(e.message); }
+}
+window.addEventListener("hashchange", () => receiveShortcut(takeFragment()));
+$("unpair").onclick=()=>{
+  localStorage.removeItem(pairing);
+  message("已解除配对，下次运行将重新确认。");
+};
 const request = indexedDB.open("fitness-outdoor-v1", 1);
 request.onupgradeneeded = () =>
   request.result.createObjectStore("runs", { keyPath: "t" });
@@ -508,6 +545,9 @@ request.onsuccess = () => {
   db.transaction("runs").objectStore("runs").getAll().onsuccess = (e) => {
     runs = e.target.result.reverse();
     render();
+    loaded = true;
+    receiveShortcut(pendingShortcut);
+    pendingShortcut = "";
   };
 };
 if ("serviceWorker" in navigator)
