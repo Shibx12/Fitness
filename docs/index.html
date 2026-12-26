@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#f4f4f8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  />
+  <meta name="referrer" content="no-referrer" />
+  <title>Fitness · 跑步</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon.png" />
+  <link rel="icon" href="icon.png" />
+  <link rel="stylesheet" href="style.css" />
+  <main>
+    <header>
+      <h1>户外跑步</h1>
+      <button id="open">＋ 导入</button>
+    </header>
+    <div id="status" role="status"></div>
+    <div id="dashboard"></div>
+    <footer>
+      仅保存在此设备的当前浏览器 · <span id="offline">正在检查离线功能</span>
+    </footer>
+  </main>
+  <dialog id="panel">
+    <header>
+      <h2>跑步数据</h2>
+      <button id="close">完成</button>
+    </header>
+    <p>
+      首次使用建议先在 Safari
+      分享菜单中选「添加到主屏幕」，从桌面图标打开后再导入。Safari
+      与桌面版可能各自保存数据。
+    </p>
+    <button class="primary" id="choose">从「文件」导入</button>
+    <input hidden id="files" type="file" multiple />
+    <p>
+      支持苹果健康 ZIP / XML、原版 Fitness CSV、Health Auto Export 跑步 JSON
+      和网页版备份。
+    </p>
+    <button id="paste">粘贴快捷指令数据</button>
+    <details>
+      <summary>如何用手机同步？</summary>
+      <p>
+        <b>免费导入</b>　打开「健康」→ 头像 → 导出所有健康数据 → 存储到「我的
+        iPhone」。回到这里选
+        ZIP。大文件需要等待，请保持屏幕开启。只读取训练摘要，未标记室内的跑步都会计入。
+      </p>
+      <p>
+        <b>快捷指令</b>　安装 Health Auto
+        Export（部分功能可能收费），授权读取训练。在快捷指令中添加它的 Export
+        Workouts，选择最近 7 天、跑步、JSON
+        v2，关闭路线。接着「从输入中获取文本」→「拷贝到剪贴板」，开启仅本机并设置短时过期。运行后在这里点粘贴。若输出是压缩文件，请解压后导入
+        JSON。
+      </p>
+      <p>
+        可以尝试用「自动化」→ Apple Watch
+        体能训练结束触发导出。手表数据可能延迟，锁屏时读取可能受限。网页仍需你点粘贴。使用第三方
+        App 前请检查其隐私和同步设置。
+      </p>
+    </details>
+    <details>
+      <summary>手动记录一次跑步</summary>
+      <form id="entry">
+        <label
+          >开始时间<input type="datetime-local" name="date" required
+        /></label>
+        <label
+          >距离（公里）<input
+            type="number"
+            name="distance"
+            min=".001"
+            step="any"
+            required
+        /></label>
+        <label
+          >时长（分:秒 或 时:分:秒）<input
+            name="duration"
+            placeholder="32:15"
+            required
+            pattern="([0-9]+:)?[0-9]+:[0-5][0-9]"
+        /></label>
+        <label
+          >平均心率（选填）<input type="number" name="hr" min="1" max="300"
+        /></label>
+        <button class="primary">保存记录</button>
+      </form>
+    </details>
+    <details>
+      <summary>备份与管理</summary>
+      <p>
+        清除网站数据、换机或系统回收空间可能导致记录丢失。定期保存 JSON
+        到安全位置，恢复时重新导入。相同开始秒的记录保留已有值并补充缺失项。
+      </p>
+      <button id="backup">备份全部 JSON</button>
+      <button id="export">导出摘要 CSV</button>
+      <p><button id="remove">删除当前跑步</button></p>
+    </details>
+    <p id="msg" role="status"></p>
+  </dialog>
+  <script type="module" src="app.mjs"></script>
+</html>

@@ -1,0 +1,229 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f4f4f8;
+  --card: white;
+  --ink: #17181c;
+  --dim: #696974;
+  --accent: #ff781e;
+  --link: #0066d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c0c0d;
+    --card: #1e1e20;
+    --ink: white;
+    --dim: #b1b1ba;
+    --link: #64b2ff;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    16px -apple-system,
+    BlinkMacSystemFont,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+main {
+  max-width: 620px;
+  margin: auto;
+  padding: max(16px, env(safe-area-inset-top)) 14px 40px;
+}
+header,
+.row,
+.stats,
+.days,
+.tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+header {
+  margin: 0 4px 14px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 28px;
+  letter-spacing: -1px;
+}
+h2 {
+  font-size: 19px;
+}
+p,
+small,
+footer,
+#status {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.6;
+}
+footer {
+  text-align: center;
+  padding: 12px;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: var(--link);
+  background: var(--card);
+  border: none;
+  border-radius: 22px;
+  padding: 10px 14px;
+  cursor: pointer;
+  max-width: 100%;
+}
+button:active {
+  opacity: 0.6;
+}
+section,
+dialog {
+  background: var(--card);
+  border-radius: 24px;
+  padding: 20px;
+  margin: 14px 0;
+  border: 0;
+  color: inherit;
+}
+section button,
+dialog button,
+input,
+select {
+  background: var(--bg);
+}
+.primary {
+  width: 100%;
+  background: var(--accent);
+  color: #241204;
+  font-weight: 650;
+  padding: 13px;
+}
+.stats {
+  margin: 18px 0;
+  align-items: start;
+}
+.stats > div {
+  flex: 1;
+  min-width: 0;
+}
+strong {
+  display: block;
+  font-size: clamp(18px, 5.7vw, 27px);
+  letter-spacing: -0.7px;
+}
+.days,
+.zones {
+  text-align: center;
+}
+.days b {
+  display: grid;
+  place-items: center;
+  width: clamp(28px, 9vw, 44px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--bg);
+  margin-top: 5px;
+  font-size: 14px;
+}
+.days .active {
+  background: var(--accent);
+  color: #271407;
+}
+.tabs {
+  background: var(--bg);
+  border-radius: 22px;
+  padding: 3px;
+  margin: 16px 0;
+  gap: 0;
+}
+.tabs button {
+  flex: 1;
+  font-size: 14px;
+  padding: 8px 2px;
+  color: inherit;
+}
+.tabs .on {
+  background: var(--card);
+  box-shadow: 0 1px 4px #0002;
+  font-weight: 600;
+}
+.bar {
+  display: flex;
+  gap: 3px;
+  height: 16px;
+}
+.bar i {
+  border-radius: 4px;
+}
+.zones b {
+  display: block;
+  font-size: 15px;
+}
+svg {
+  width: 100%;
+  display: block;
+  margin: 16px 0 6px;
+  touch-action: pan-y;
+}
+select {
+  width: 100%;
+  margin: 12px 0 0;
+}
+dialog {
+  width: min(94%, 510px);
+  max-height: 90dvh;
+  margin: auto;
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: #10101866;
+  backdrop-filter: blur(5px);
+}
+dialog p,
+section p {
+  margin: 12px 0;
+}
+details {
+  border-top: 1px solid var(--bg);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+input {
+  display: block;
+  width: 100%;
+  margin: 6px 0 14px;
+  color: inherit;
+}
+form {
+  margin-top: 15px;
+}
+#remove,
+#msg {
+  color: #dc4836;
+}
+#msg {
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+}
+#status:not(:empty) {
+  text-align: center;
+  background: var(--card);
+  padding: 9px;
+  border-radius: 15px;
+}

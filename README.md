@@ -1,5 +1,9 @@
 # Fitness
 
+[网页版 · Fitness Web](https://shibx12.github.io/Fitness/) · [iPhone 使用与同步说明](WEB.md)
+
+The optional offline web app lives in `docs/`. The native iOS target below remains independent.
+
 Fitness is a native iPhone app for understanding outdoor runs recorded by Apple Watch. It turns HealthKit workout data into a focused view of weekly volume, heart-rate zones, pace, cadence, elevation, and running efficiency.
 
 The goal is simple: show the numbers that help explain a run without making the runner interpret raw health data.

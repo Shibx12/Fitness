@@ -1,0 +1,460 @@
+import { clean, read, parse, merge } from "./data.mjs";
+const $ = (id) => document.getElementById(id);
+const panel = $("panel"),
+  board = $("dashboard");
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+const pad = (n) => String(n).padStart(2, "0");
+const pace = (n) =>
+  Math.floor(Math.round(n) / 60) + ":" + pad(Math.round(n) % 60);
+const date = (t) =>
+  new Date(t).toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+const day = (t) => new Date(t).toDateString();
+const shift = (n) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return d.setHours(0, 0, 0, 0);
+};
+const stats = (items) =>
+  '<div class="stats">' +
+  items
+    .map(
+      ([a, b]) =>
+        "<div><small>" + a + "</small><strong>" + b + "</strong></div>",
+    )
+    .join("") +
+  "</div>";
+const mean = (a) => (a?.length ? sum(a.map((p) => p[1])) / a.length : null);
+const colors = ["#acacb4", "#55aefa", "#51d694", "#ff832d", "#ff6369"];
+const metrics = {
+  heart: ["心率", "次/分", "#ff5055"],
+  pace: ["配速", "分/公里", "#ff8022"],
+  steps: ["步频", "步/分", "#18b780"],
+  height: ["海拔", "米", "#4696ff"],
+};
+let runs = [],
+  idx = 0,
+  range = 7,
+  metric = "heart",
+  demo = false,
+  db;
+function sample() {
+  return [0, 2, 4, 6, 10, 15].map((days, i) => {
+    const km = [8.32, 5.1, 10, 6.7, 7, 12][i],
+      sec = Math.round(km * (322 + 5 * i));
+    const line = (n, f) =>
+      Array.from({ length: n }, (_, j) => [Math.round((j * sec) / n), f(j)]);
+    return {
+      t: shift(-days) + 7 * 3600000,
+      km,
+      sec,
+      eff: 0.072 - i * 0.001,
+      heart: line(150, (j) =>
+        Math.round(
+          96 +
+            59 * (1 - Math.exp(-j / 16)) +
+            6 * Math.sin(j / 7) +
+            3 * Math.cos(j * 7),
+        ),
+      ),
+      pace: line(Math.ceil(km), (j) => 320 + 15 * Math.sin(j)),
+      steps: line(40, (j) => 172 + 5 * Math.cos(j)),
+      height: line(40, (j) => 30 + 12 * Math.sin(j / 5)),
+      zones: [0.09, 0.18, 0.32, 0.35, 0.06].map((v, j) => [
+        j + 1,
+        v * sec,
+        j ? 110 + 12 * j : null,
+        j === 4 ? null : 122 + 12 * j,
+      ]),
+    };
+  });
+}
+function zones(list) {
+  const subset = list.filter((r) => !range || r.t >= shift(1 - range));
+  const times = [0, 0, 0, 0, 0],
+    rules = new Set();
+  let count = 0;
+  for (const r of subset)
+    if (r.zones) {
+      count++;
+      rules.add(JSON.stringify(r.zones.map(([i, , a, b]) => [i, a, b])));
+      for (const [i, n] of r.zones) times[i - 1] += n;
+    }
+  const total = sum(times);
+  return (
+    '<section><h2>心率区间</h2><div class="tabs">' +
+    [7, 30, 0]
+      .map(
+        (n) =>
+          '<button data-days="' +
+          n +
+          '" class="' +
+          (n === range ? "on" : "") +
+          '">' +
+          (n ? n + " 天" : "全部") +
+          "</button>",
+      )
+      .join("") +
+    "</div>" +
+    (total
+      ? '<div class="bar">' +
+        times
+          .map(
+            (n, i) =>
+              '<i style="background:' + colors[i] + ";flex:" + n + '"></i>',
+          )
+          .join("") +
+        '</div><div class="stats zones">' +
+        times
+          .map(
+            (n, i) =>
+              "<div><small>区间 " +
+              (i + 1) +
+              "</small><b>" +
+              Math.round((n * 100) / total) +
+              "%</b><small>" +
+              pace(n) +
+              "</small></div>",
+          )
+          .join("") +
+        "</div><p>" +
+        count +
+        " / " +
+        subset.length +
+        " 次有区间数据 · 时长为分:秒" +
+        (rules.size > 1 ? " · 各次区间边界不同" : "") +
+        "</p>"
+      : "<p>这段时间没有 Apple Watch 区间记录。可导入原版 Fitness CSV，不根据年龄推算。</p>") +
+    "</section>"
+  );
+}
+function chart(id, points, color, format, caption) {
+  const y = points.map((p) => p[1]),
+    lo = y.reduce((a, b) => Math.min(a, b)),
+    hi = y.reduce((a, b) => Math.max(a, b));
+  const x0 = points[0][0],
+    dx = points.at(-1)[0] - x0 || 1;
+  const coords = points.map(([t, v]) => [
+    6 + (308 * (t - x0)) / dx,
+    hi === lo ? 68 : 122 - (108 * (v - lo)) / (hi - lo),
+  ]);
+  const xy = coords.map((p) => p.join(",")).join(" ");
+  $(id).innerHTML =
+    '<svg viewBox="0 0 320 136" role="img" aria-label="趋势图"><defs><linearGradient id="g' +
+    id +
+    '" x2="0" y2="1"><stop stop-color="' +
+    color +
+    '" stop-opacity=".23"/><stop offset="1" stop-color="' +
+    color +
+    '" stop-opacity="0"/></linearGradient></defs><path d="M6 14H314M6 68H314M6 122H314" stroke="currentColor" opacity=".09"/><polygon fill="url(#g' +
+    id +
+    ')" points="6,134 ' +
+    xy +
+    " " +
+    coords.at(-1)[0] +
+    ',134"/><polyline fill="none" stroke="' +
+    color +
+    '" stroke-width="2.4" stroke-linejoin="round" points="' +
+    xy +
+    '"/><circle r="4" fill="' +
+    color +
+    '"/></svg><small></small>';
+  const svg = $(id).firstChild;
+  function show(i) {
+    const dot = svg.lastChild;
+    dot.setAttribute("cx", coords[i][0]);
+    dot.setAttribute("cy", coords[i][1]);
+    $(id).lastChild.textContent =
+      caption(points[i][0]) +
+      " · " +
+      format(y[i]) +
+      "　范围 " +
+      format(lo) +
+      " – " +
+      format(hi);
+  }
+  show(y.length - 1);
+  svg.onpointermove = svg.onpointerdown = (e) => {
+    const box = svg.getBoundingClientRect(),
+      x = ((e.clientX - box.left) * 320) / box.width;
+    show(
+      coords.reduce(
+        (best, p, i) =>
+          Math.abs(p[0] - x) < Math.abs(coords[best][0] - x) ? i : best,
+        0,
+      ),
+    );
+  };
+}
+function render() {
+  const list = demo ? sample() : runs;
+  const monday = shift(-((new Date().getDay() + 6) % 7));
+  const days = Array.from({ length: 7 }, (_, i) => {
+    let d = new Date(monday);
+    d.setDate(d.getDate() + i);
+    return d;
+  });
+  const active = new Set(list.map((r) => day(r.t)));
+  const week = list.filter((r) => days.some((d) => day(d) === day(r.t)));
+  const mins = Math.round(sum(week.map((r) => r.sec)) / 60);
+  const overview = stats([
+    ["本周 · 公里", sum(week.map((r) => r.km)).toFixed(2)],
+    ["时长 · 时:分", Math.floor(mins / 60) + ":" + pad(mins % 60)],
+    ["累计 · 公里", sum(list.map((r) => r.km)).toFixed(1)],
+  ]);
+  const calendar =
+    '<div class="days">' +
+    days
+      .map(
+        (d, i) =>
+          "<div><small>周" +
+          "一二三四五六日"[i] +
+          '</small><b class="' +
+          (active.has(day(d)) ? "active" : "") +
+          '">' +
+          d.getDate() +
+          "</b></div>",
+      )
+      .join("") +
+    "</div>";
+  board.innerHTML =
+    (demo ? '<button id="exit">退出示例 · 以下为模拟数据</button>' : "") +
+    "<section>" +
+    overview +
+    calendar +
+    "</section>";
+  if (!list.length) {
+    board.innerHTML +=
+      '<section><h2>记录你的第一跑</h2><p>从 iPhone「健康」导出跑步记录，或直接填写距离和时长。所有分析都在本机完成。</p><button class="primary" id="start">导入或记录跑步</button><p><button id="try">查看示例分析 ›</button></p></section>';
+    return;
+  }
+  const r = list[idx],
+    hr = r.hr || mean(r.heart),
+    cad = r.cad || mean(r.steps);
+  const keys = Object.keys(metrics).filter((k) => r[k]?.length);
+  if (!keys.includes(metric)) metric = keys[0];
+  const trend = list
+    .filter((r) => r.eff)
+    .reverse()
+    .map((r) => [r.t, r.eff]);
+  board.innerHTML +=
+    '<section><div class="row"><h2>' +
+    (idx ? "历史跑步" : "最近跑步") +
+    "</h2><small>共 " +
+    list.length +
+    ' 次</small></div><select aria-label="选择跑步" id="history">' +
+    list
+      .map(
+        (a, i) =>
+          "<option " +
+          (idx === i ? "selected" : "") +
+          ">" +
+          date(a.t) +
+          "　" +
+          a.km.toFixed(2) +
+          " km</option>",
+      )
+      .join("") +
+    "</select>" +
+    stats([
+      ["距离 · 公里", r.km.toFixed(2)],
+      ["时长 · 分:秒", pace(r.sec)],
+      ["配速 · 分/km", pace(r.sec / r.km)],
+    ]) +
+    stats([
+      ["心率 · 次/分", hr ? Math.round(hr) : "—"],
+      ["步频 · 步/分", cad ? Math.round(cad) : "—"],
+      ["效率", r.eff?.toFixed(4) ?? "—"],
+    ]) +
+    (keys.length
+      ? '<div class="tabs">' +
+        keys
+          .map(
+            (k) =>
+              '<button data-key="' +
+              k +
+              '" class="' +
+              (metric === k ? "on" : "") +
+              '">' +
+              metrics[k][0] +
+              "</button>",
+          )
+          .join("") +
+        '</div><div id="plot"></div>'
+      : "<p>这次只有摘要。导入带采样点的文件即可显示曲线。</p>") +
+    "</section>" +
+    zones(list) +
+    (trend.length
+      ? '<section><h2>跑步效率</h2><p>速度（公里/小时）÷ 心率（次/分） · 原版计算值</p><div id="trend"></div></section>'
+      : "");
+  $("history").onchange = (e) => {
+    idx = e.target.selectedIndex;
+    render();
+  };
+  if (keys.length)
+    chart(
+      "plot",
+      r[metric],
+      metrics[metric][2],
+      metric === "pace" ? pace : Math.round,
+      (x) => pace(x) + " · " + metrics[metric][1],
+    );
+  if (trend.length) chart("trend", trend, "#ff8022", (v) => v.toFixed(4), date);
+}
+function save(incoming, remove = false) {
+  const tx = db.transaction("runs", "readwrite"),
+    store = tx.objectStore("runs");
+  const req = store.getAll();
+  req.onsuccess = () => {
+    const old = req.result;
+    if (remove) store.delete(runs[idx].t);
+    const next = remove
+      ? old.filter((r) => r.t !== runs[idx].t).reverse()
+      : merge(old, incoming);
+    if (!remove) for (const r of next) store.put(r);
+    tx.oncomplete = () => {
+      runs = next;
+      demo = false;
+      idx = 0;
+      panel.close();
+      render();
+      $("status").textContent = remove
+        ? "已删除该次跑步"
+        : "新增 " +
+          (next.length - old.length) +
+          " 次 · 本机共 " +
+          runs.length +
+          " 次";
+    };
+  };
+  tx.onabort = () => message("本机保存失败，请检查可用空间");
+}
+function message(s) {
+  $("msg").textContent = s;
+  $("msg").scrollIntoView({ block: "nearest" });
+}
+async function ingest(fn) {
+  try {
+    if (!db) throw Error("本机存储不可用");
+    message("正在读取，请保持页面打开…");
+    const records = await fn();
+    if (!records.length) throw Error("没有找到包含距离和时长的跑步记录");
+    save(records);
+  } catch (e) {
+    message(
+      e instanceof SyntaxError
+        ? "格式无法识别，请检查文件或剪贴板"
+        : e.name === "NotAllowedError"
+          ? "无法读取剪贴板，请允许粘贴或使用文件导入"
+          : e.message,
+    );
+  }
+}
+function openPanel() {
+  $("msg").textContent = "";
+  const d = new Date();
+  $("entry").elements.date.value = new Date(d - d.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+  for (const id of ["backup", "export", "remove"])
+    $(id).disabled = demo || !runs.length;
+  panel.showModal();
+}
+$("open").onclick = openPanel;
+$("close").onclick = () => panel.close();
+$("choose").onclick = () => $("files").click();
+$("files").onchange = async (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  if (files.length)
+    await ingest(async () => {
+      const rows = [];
+      for (const f of files) rows.push(...(await read(f)));
+      return rows;
+    });
+};
+$("paste").onclick = () =>
+  ingest(async () => parse(await navigator.clipboard.readText()));
+$("entry").onsubmit = (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  ingest(() => [
+    clean({
+      t: Date.parse(f.date.value),
+      km: +f.distance.value,
+      sec: f.duration.value.split(":").reduce((v, n) => v * 60 + Number(n), 0),
+      hr: +f.hr.value,
+    }),
+  ]);
+};
+$("remove").onclick = () => {
+  if (confirm("删除 " + date(runs[idx].t) + " 的本地记录？")) save([], true);
+};
+function download(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+$("backup").onclick = () =>
+  download(
+    "Fitness.json",
+    JSON.stringify({ fitness: 1, runs }),
+    "application/json",
+  );
+$("export").onclick = () =>
+  download(
+    "Fitness.csv",
+    "start_date,distance_km,duration_seconds,pace_sec_km,heart_bpm,cadence_spm,efficiency\r\n" +
+      runs
+        .map((r) =>
+          [
+            new Date(r.t).toISOString(),
+            r.km,
+            r.sec,
+            r.sec / r.km,
+            r.hr || mean(r.heart),
+            r.cad || mean(r.steps),
+            r.eff,
+          ].join(","),
+        )
+        .join("\r\n"),
+    "text/csv",
+  );
+board.onclick = (e) => {
+  const { id, dataset } = e.target;
+  if (id === "start") return openPanel();
+  if (id === "try" || id === "exit") {
+    demo = id === "try";
+    idx = 0;
+  } else if (dataset.days) range = +dataset.days;
+  else if (dataset.key) metric = dataset.key;
+  else return;
+  render();
+};
+const request = indexedDB.open("fitness-outdoor-v1", 1);
+request.onupgradeneeded = () =>
+  request.result.createObjectStore("runs", { keyPath: "t" });
+request.onerror = () =>
+  ($("status").textContent = "本机存储不可用，请使用普通浏览模式");
+request.onsuccess = () => {
+  db = request.result;
+  db.transaction("runs").objectStore("runs").getAll().onsuccess = (e) => {
+    runs = e.target.result.reverse();
+    render();
+  };
+};
+if ("serviceWorker" in navigator)
+  navigator.serviceWorker
+    .register("./sw.js")
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => ($("offline").textContent = "可离线打开"))
+    .catch(() => ($("offline").textContent = "离线缓存不可用"));
+else $("offline").textContent = "仅在线使用";
