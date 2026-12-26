@@ -1,3 +1,4 @@
+import {synchronize} from "./sync.mjs";
 import { clean, read, parse, merge } from "./data.mjs";
 const $ = (id) => document.getElementById(id);
 const panel = $("panel"),
@@ -231,7 +232,7 @@ function render() {
     "</section>";
   if (!list.length) {
     board.innerHTML +=
-      '<section><h2>记录你的第一跑</h2><p>从 iPhone「健康」导出跑步记录，或直接填写距离和时长。所有分析都在本机完成。</p><button class="primary" id="start">导入或记录跑步</button><p><button id="try">查看示例分析 ›</button></p></section>';
+      '<section><h2>记录你的第一跑</h2><p>打开「健康」→ 头像 → 导出所有健康数据，存到「我的 iPhone」。点「导入健康包」选 ZIP。下次重复操作会自动去重。所有分析都在本机完成。</p><button class="primary" id="start">导入或记录跑步</button><p><button id="try">查看示例分析 ›</button></p></section>';
     return;
   }
   const r = list[idx],
@@ -307,7 +308,7 @@ function render() {
     );
   if (trend.length) chart("trend", trend, "#ff8022", (v) => v.toFixed(4), date);
 }
-function save(incoming, remove = false) {
+function save(incoming, remove = false, synced = false) {
   const tx = db.transaction("runs", "readwrite"),
     store = tx.objectStore("runs");
   const req = store.getAll();
@@ -324,6 +325,10 @@ function save(incoming, remove = false) {
       idx = 0;
       panel.close();
       render();
+      if (synced) {
+        $("status").textContent = "加密同步成功 · 共 " + runs.length + " 次";
+        return;
+      }
       $("status").textContent = remove
         ? "已删除该次跑步"
         : "新增 " +
@@ -331,6 +336,7 @@ function save(incoming, remove = false) {
           " 次 · 本机共 " +
           runs.length +
           " 次";
+      if (!remove && remembered()) syncCloud(true);
     };
   };
   tx.onabort = () => message("本机保存失败，请检查可用空间");
@@ -360,7 +366,56 @@ async function ingest(fn) {
     );
   }
 }
+const keyName = "fitness.cloud.key";
+function remembered() {
+  try { return localStorage.getItem(keyName) || ""; }
+  catch { return ""; }
+}
+function updateStorage() {
+  $("storage").textContent = remembered() ? "导入后自动加密同步" : "本机保存 · 云同步需手动开启";
+}
+updateStorage();
+let syncing = false;
+async function syncCloud(auto=false, clear=false) {
+  if (syncing || demo || !db) return message("请退出示例或等待当前操作完成");
+  const code = auto ? remembered() : $("code").value.trim();
+  const remember = auto || $("remember").checked;
+  if (clear && !confirm("清空 Cloudflare 云端副本？本机数据仍保留，其他设备重新同步后可能再次上传。")) return;
+  syncing=true;
+  message("正在连接云端…");
+  for (const id of ["syncNow","erase","forget","choose","close","sync","open","remove"]) $(id).disabled=true;
+  try {
+    const next=await synchronize(code,runs,clear);
+    if (!auto) {
+      if (remember && !clear) localStorage.setItem(keyName,code);
+      else localStorage.removeItem(keyName);
+      updateStorage();
+    }
+    if (clear) {
+      $("code").value="";
+      $("remember").checked=false;
+      message("云端副本已清空，本机自动同步已关闭");
+    } else save(next,false,true);
+  } catch (e) { message(e.message); }
+  finally {
+    syncing=false;
+    for (const id of ["syncNow","erase","forget","choose","close","sync","open"]) $(id).disabled=false;
+    $("remove").disabled=demo||!runs.length;
+  }
+}
+$("syncNow").onclick=()=>syncCloud();
+$("erase").onclick=()=>syncCloud(false,true);
+$("forget").onclick=()=>{
+  localStorage.removeItem(keyName);
+  $("code").value="";
+  $("remember").checked=false;
+  updateStorage();
+  message("已关闭自动同步并忘记本机密钥");
+};
+panel.onclose=()=>{ $("code").value=""; };
 function openPanel() {
+  $("code").value=remembered();
+  $("remember").checked=!!remembered();
   $("msg").textContent = "";
   const d = new Date();
   $("entry").elements.date.value = new Date(d - d.getTimezoneOffset() * 60000)
@@ -372,7 +427,7 @@ function openPanel() {
 }
 $("open").onclick = openPanel;
 $("close").onclick = () => panel.close();
-$("choose").onclick = () => $("files").click();
+$("sync").onclick = $("choose").onclick = () => $("files").click();
 $("files").onchange = async (e) => {
   const files = [...e.target.files];
   e.target.value = "";
@@ -383,7 +438,7 @@ $("files").onchange = async (e) => {
       return rows;
     });
 };
-$("sync").onclick = $("paste").onclick = () =>
+$("paste").onclick = () =>
   ingest(async () => parse(await navigator.clipboard.readText()));
 $("entry").onsubmit = (e) => {
   e.preventDefault();

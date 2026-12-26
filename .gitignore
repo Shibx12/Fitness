@@ -5,3 +5,7 @@ DerivedData/
 *.xccovreport
 xcuserdata/
 *.xcuserstate
+
+.wrangler/
+.dev.vars*
+Fitness-Sync-Key.txt

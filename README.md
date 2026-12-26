@@ -1,6 +1,6 @@
 # Fitness
 
-[网页版 · Fitness Web](https://shibx12.github.io/Fitness/) · [iPhone 使用与同步说明](WEB.md)
+[网页版 · Fitness Web](https://fitness-shibx12.sbx414.workers.dev/) · [iPhone 使用与同步说明](WEB.md)
 
 The optional offline web app lives in `docs/`. The native iOS target below remains independent.
 

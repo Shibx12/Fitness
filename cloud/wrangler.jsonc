@@ -1,0 +1,10 @@
+{
+  "name": "fitness-shibx12",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-01-01",
+  "assets": {"directory":"../docs"},
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {"enabled":false},
+  "d1_databases": [{"binding":"DB","database_name":"fitness-shibx12-sync","database_id":"3b211f21-f743-41b4-8e11-f98cff481895"}]
+}

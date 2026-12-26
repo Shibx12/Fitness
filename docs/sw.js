@@ -1,8 +1,8 @@
-const version = "fitness-runs-2";
+const version = "fitness-runs-4";
 const files = [
   "./",
-  "index.html",
   "app.mjs",
+  "sync.mjs",
   "data.mjs",
   "style.css",
   "manifest.webmanifest",
@@ -24,6 +24,7 @@ self.addEventListener("activate", (e) =>
 self.addEventListener("fetch", (e) => {
   if (
     e.request.method === "GET" &&
+    !new URL(e.request.url).pathname.startsWith("/api/") &&
     e.request.url.startsWith(self.registration.scope)
   )
     e.respondWith(

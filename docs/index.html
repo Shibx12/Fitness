@@ -19,12 +19,12 @@
   <main>
     <header>
       <h1>户外跑步</h1>
-      <div class="row"><button id="sync">粘贴同步</button><button id="open">＋ 导入</button></div>
+      <div class="row"><button id="sync">导入健康包</button><button id="open">管理</button></div>
     </header>
     <div id="status" role="status"></div>
     <div id="dashboard"></div>
     <footer>
-      仅保存在此设备的当前浏览器 · <span id="offline">正在检查离线功能</span>
+      <span id="storage">仅本机保存</span> · <span id="offline">正在检查离线功能</span>
     </footer>
   </main>
   <dialog id="panel">
@@ -43,14 +43,27 @@
       支持苹果健康 ZIP / XML、原版 Fitness CSV、Health Auto Export 跑步 JSON
       和网页版备份。
     </p>
-    <button id="paste">粘贴快捷指令数据</button>
+
     <details>
-      <summary>如何用手机同步？</summary>
+      <summary>如何用手机免费同步？</summary>
       <p>
         <b>免费导入</b>　打开「健康」→ 头像 → 导出所有健康数据 → 存储到「我的
         iPhone」。回到这里选
         ZIP。大文件需要等待，请保持屏幕开启。只读取训练摘要，未标记室内的跑步都会计入。
       </p>
+    </details>
+    <details id="cloud">
+      <summary>加密云同步</summary>
+      <p>用专属密钥合并本机和 Cloudflare 的跑步记录。只传加密后的记录，不传原始健康包、路线或解密密钥。相同开始秒保留各自已有值。请另存密钥，遗失后无法恢复。</p>
+      <label>同步密钥<input type="password" id="code" autocomplete="off" autocapitalize="none" spellcheck="false" /></label>
+      <label><input id="remember" type="checkbox" style="display:inline;width:auto" /> 在此设备记住密钥，导入后自动同步</label>
+      <p>只建议在自己的设备上记住密钥。离线或失败时请联网后手动重试。删除本机记录不会删除云端副本，下次同步会恢复。</p>
+      <button id="syncNow" class="primary">立即加密同步</button>
+      <p><button id="forget">忘记本机密钥</button> <button id="erase">清空云端副本</button></p>
+    </details>
+    <details>
+      <summary>其他导入方式</summary>
+      <button id="paste">粘贴快捷指令数据</button>
       <p>
         <b>快捷指令</b>　安装 Health Auto
         Export（部分功能可能收费），授权读取训练。在快捷指令中添加它的 Export
