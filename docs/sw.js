@@ -1,4 +1,4 @@
-const version = "fitness-runs-1";
+const version = "fitness-runs-2";
 const files = [
   "./",
   "index.html",

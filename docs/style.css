@@ -54,7 +54,7 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: 28px;
+  font-size: clamp(19px, 6.5vw, 28px);
   letter-spacing: -1px;
 }
 h2 {

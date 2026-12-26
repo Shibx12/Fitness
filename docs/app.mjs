@@ -336,6 +336,10 @@ function save(incoming, remove = false) {
   tx.onabort = () => message("本机保存失败，请检查可用空间");
 }
 function message(s) {
+  if (!panel.open) {
+    $("status").textContent = s;
+    return;
+  }
   $("msg").textContent = s;
   $("msg").scrollIntoView({ block: "nearest" });
 }
@@ -379,7 +383,7 @@ $("files").onchange = async (e) => {
       return rows;
     });
 };
-$("paste").onclick = () =>
+$("sync").onclick = $("paste").onclick = () =>
   ingest(async () => parse(await navigator.clipboard.readText()));
 $("entry").onsubmit = (e) => {
   e.preventDefault();
