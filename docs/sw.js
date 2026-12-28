@@ -1,4 +1,4 @@
-const version = "fitness-runs-5";
+const version = "fitness-runs-6";
 const files = [
   "./",
   "app.mjs",

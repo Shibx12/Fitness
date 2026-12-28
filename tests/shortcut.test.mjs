@@ -27,3 +27,15 @@ test('shortcut rejects invalid, missing, excessive and non-running payloads',()=
     assert.throws(()=>parseShortcut(fragment(input)));
   assert.throws(()=>parseShortcut('#fitness1.bad'));
 });
+test('Actions output requires a timestamp, retains fractional metrics and timezone',()=>{
+  const values='|1980.123456789|5,125.345 m|155.23456789';
+  const missing='R|'+values;
+  assert.throws(()=>parseShortcut(fragment(missing)));
+  const valid='R|2025-11-22T22:15:19-05:00'+values;
+  const result=parseShortcut(fragment(missing+'\n'+valid));
+  assert.equal(result.skipped,1);
+  assert.equal(result.runs[0].t,Date.parse('2025-11-23T03:15:19Z'));
+  assert.equal(result.runs[0].hr,155.23456789);
+  assert.equal(result.runs[0].sec,1980.123456789);
+  assert.ok(Math.abs(result.runs[0].km-5.125345)<1e-9);
+});

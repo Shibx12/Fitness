@@ -1,6 +1,6 @@
 import { parseShortcut } from "./shortcut.mjs";
 import {synchronize} from "./sync.mjs";
-import { clean, read, parse, merge } from "./data.mjs";
+import { clean, read, parse, merge, zoneSeconds } from "./data.mjs";
 const $ = (id) => document.getElementById(id);
 const panel = $("panel"),
   board = $("dashboard");
@@ -77,21 +77,46 @@ function sample() {
     };
   });
 }
+// Local annotations stay out of the runs array, cloud payload and exports.
+const zoneKey = t => "fitness.localZones." + t;
+function localTimes(run) {
+  if (demo || run.zones?.length) return null;
+  try {
+    const stored = localStorage.getItem(zoneKey(run.t));
+    return stored ? zoneSeconds(JSON.parse(stored), run.sec) : null;
+  } catch { return null; }
+}
+function zoneEntry(run) {
+  if (demo || run.zones?.length) return "";
+  const saved = localTimes(run);
+  return `<details id="zoneEditor"><summary>${saved ? "修改" : "补录"}本次心率区间</summary>
+    <p>${date(run.t)} · ${run.km.toFixed(2)} 公里 · ${pace(run.sec)}</p>
+    <p>按苹果「健身」本次训练心率详情填写各区间时长（分:秒）。没有停留填 0:00。仅存于此浏览器，不上传，也不含在备份中。</p>
+    <form id="zoneForm">${colors.map((_,i) =>
+      `<label>区间 ${i+1}<input name="zone" required placeholder="0:00" value="${saved ? pace(saved[i]) : ""}"></label>`).join("")}
+    <p id="zoneError" role="alert"></p><button class="primary">仅保存到本机</button></form></details>`;
+}
 function zones(list) {
-  const subset = list.filter((r) => !range || r.t >= shift(1 - range));
-  const times = [0, 0, 0, 0, 0],
-    rules = new Set();
-  let count = 0;
-  for (const r of subset)
-    if (r.zones) {
+  const current = list[idx];
+  const subset = range === -1 ? [current] : list.filter((r) => !range || r.t >= shift(1 - range));
+  const times = [0, 0, 0, 0, 0], rules = new Set();
+  let count = 0, manual = 0;
+  for (const r of subset) {
+    const local = localTimes(r);
+    if (local) {
+      manual++;
+      count++;
+      local.forEach((n,i) => times[i] += n);
+    } else if (r.zones?.length) {
       count++;
       rules.add(JSON.stringify(r.zones.map(([i, , a, b]) => [i, a, b])));
       for (const [i, n] of r.zones) times[i - 1] += n;
     }
+  }
   const total = sum(times);
   return (
     '<section><h2>心率区间</h2><div class="tabs">' +
-    [7, 30, 0]
+    [-1, 7, 30, 0]
       .map(
         (n) =>
           '<button data-days="' +
@@ -99,7 +124,7 @@ function zones(list) {
           '" class="' +
           (n === range ? "on" : "") +
           '">' +
-          (n ? n + " 天" : "全部") +
+          (n === -1 ? "本次" : n ? n + " 天" : "全部") +
           "</button>",
       )
       .join("") +
@@ -130,9 +155,11 @@ function zones(list) {
         " / " +
         subset.length +
         " 次有区间数据 · 时长为分:秒" +
+        (manual ? " · 本机补录 " + manual + " 次" : "") +
         (rules.size > 1 ? " · 各次区间边界不同" : "") +
         "</p>"
-      : "<p>这段时间没有 Apple Watch 区间记录。可导入原版 Fitness CSV，不根据年龄推算。</p>") +
+      : "<p>暂无区间时长。快捷指令提供的平均心率无法还原各区间时长。可导入含区间的原版 Fitness CSV，或在「本次」补录。</p>") +
+    (range === -1 ? zoneEntry(current) : "") +
     "</section>"
   );
 }
@@ -257,7 +284,7 @@ function render() {
           "<option " +
           (idx === i ? "selected" : "") +
           ">" +
-          date(a.t) +
+          date(a.t) + (a.indoor ? " · 室内" : "") +
           "　" +
           a.km.toFixed(2) +
           " km</option>",
@@ -289,12 +316,26 @@ function render() {
           )
           .join("") +
         '</div><div id="plot"></div>'
-      : "<p>这次只有摘要。导入带采样点的文件即可显示曲线。</p>") +
+      : "") +
+    (!keys.includes("heart") ? "<p>" + (hr ? "仅有平均心率。" : "缺少心率采样。") + "可重新导入含本次跑步心率的最新健康包来补充曲线。</p>" : "") +
     "</section>" +
     zones(list) +
     (trend.length
       ? '<section><h2>跑步效率</h2><p>速度（公里/小时）÷ 心率（次/分） · 原版计算值</p><div id="trend"></div></section>'
       : "");
+  if ($("zoneForm")) $("zoneForm").onsubmit = e => {
+    e.preventDefault();
+    try {
+      const values = new FormData(e.currentTarget).getAll("zone");
+      zoneSeconds(values, r.sec);
+      localStorage.setItem(zoneKey(r.t), JSON.stringify(values));
+    } catch (error) {
+      $("zoneError").textContent = error.message;
+      return;
+    }
+    render();
+    message("区间时长已保存在本机，未上传");
+  };
   $("history").onchange = (e) => {
     idx = e.target.selectedIndex;
     render();
@@ -315,12 +356,14 @@ function save(incoming, remove = false, synced = false, skipped = 0) {
   const req = store.getAll();
   req.onsuccess = () => {
     const old = req.result;
-    if (remove) store.delete(runs[idx].t);
+    const removedTime = remove ? runs[idx].t : null;
+    if (remove) store.delete(removedTime);
     const next = remove
-      ? old.filter((r) => r.t !== runs[idx].t).reverse()
+      ? old.filter((r) => r.t !== removedTime).reverse()
       : merge(old, incoming);
     if (!remove) for (const r of next) store.put(r);
     tx.oncomplete = () => {
+      if (remove) localStorage.removeItem(zoneKey(removedTime));
       runs = next;
       demo = false;
       idx = 0;
@@ -438,7 +481,7 @@ $("files").onchange = async (e) => {
   if (files.length)
     await ingest(async () => {
       const rows = [];
-      for (const f of files) rows.push(...(await read(f)));
+      for (const f of files) rows.push(...(await read(f, message)));
       return rows;
     });
 };

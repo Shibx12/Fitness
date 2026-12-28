@@ -25,6 +25,7 @@ export function clean(r) {
   )
     throw Error("请检查日期、公里数和时长");
   const out = { t: Math.floor(r.t / 1000) * 1000, km: r.km, sec: r.sec };
+  if (r.indoor === true) out.indoor = true;
   for (const k of ["hr", "cad", "eff"])
     if (Number.isFinite(r[k]) && r[k] > 0 && r[k] < 1000) out[k] = r[k];
   for (const k of ["heart", "pace", "steps", "height", "zones"]) {
@@ -104,9 +105,7 @@ export function parse(s) {
   return list
     .filter(
       (w) =>
-        /^(outdoor run(ning)?|running|户外跑步|跑步)$/i.test(w.name) &&
-        !w.isIndoor &&
-        !w.indoor,
+        /^((outdoor |indoor )?run(ning)?|户外跑步|室内跑步|跑步)$/i.test(w.name),
     )
     .map((w) => {
       const t = timestamp(w.start);
@@ -118,6 +117,7 @@ export function parse(s) {
         .filter(([x, y]) => x >= 0 && y > 0);
       return clean({
         t,
+        indoor: !!(w.isIndoor || w.indoor || /^(Indoor |室内)/i.test(w.name)),
         km: km(w.distance?.qty, w.distance?.units),
         sec: +w.duration,
         hr: +(w.avgHeartRate?.qty ?? w.heartRate?.avg?.qty),
@@ -127,7 +127,7 @@ export function parse(s) {
     });
 }
 // Read only workout blocks. Ignore unrelated Health records and route coordinates.
-export async function apple(stream) {
+export async function apple(stream, intervals = []) {
   const runs = [];
   let buf = "",
     ended = false;
@@ -156,37 +156,80 @@ export async function apple(stream) {
       }
       const block = buf.slice(0, stop);
       buf = buf.slice(stop);
-      if (
-        attr(tag, "workoutActivityType") !== "HKWorkoutActivityTypeRunning" ||
-        /key="HKIndoorWorkout"\s+value="(1|true|YES)"/i.test(block)
-      )
-        continue;
+      if (attr(tag, "workoutActivityType") !== "HKWorkoutActivityTypeRunning") continue;
+      const indoor = (block.match(/<MetadataEntry\s[^>]*>/g) || []).some(
+        x => attr(x,"key") === "HKIndoorWorkout" && /^(1|true|yes)$/i.test(attr(x,"value"))
+      );
       const stats = block.match(/<WorkoutStatistics\s[^>]*>/g) || [];
       const stat = (k) =>
         stats.find((x) => attr(x, "type") === "HKQuantityTypeIdentifier" + k);
       const d = stat("DistanceWalkingRunning");
-      const distance = km(
-        attr(d, "sum") ?? attr(tag, "totalDistance"),
-        attr(d, "unit") ?? attr(tag, "totalDistanceUnit"),
-      );
+      const distance = km(attr(d,"sum"),attr(d,"unit")) ||
+        km(attr(tag,"totalDistance"),attr(tag,"totalDistanceUnit"));
+      const t = timestamp(attr(tag, "startDate"));
+      const finish = timestamp(attr(tag, "endDate"));
       const sec =
         +attr(tag, "duration") *
-        { min: 60, s: 1, sec: 1, hr: 3600, h: 3600 }[attr(tag, "durationUnit")];
-      if (distance > 0 && sec > 0)
+        { min: 60, s: 1, sec: 1, hr: 3600, h: 3600 }[attr(tag, "durationUnit")] || (finish - t) / 1000;
+      if (distance > 0 && sec > 0 && t > 0) {
         runs.push(
           clean({
-            t: timestamp(attr(tag, "startDate")),
+            t, indoor,
             km: distance,
             sec,
             hr: +attr(stat("HeartRate"), "average"),
             cad: (+attr(stat("StepCount"), "sum") * 60) / sec,
           }),
         );
+        intervals.push({start:t, end:finish > t ? finish : t + sec * 1000,
+          run:runs.at(-1), bins:new Map()});
+      }
     }
   }
   if (!ended) throw Error("请选择完整的健康导出 XML");
   return runs;
 }
+// Apple exports samples before workouts. Reopen the stream rather than
+// keeping the entire health history in memory. Retain only in-run bins.
+async function addHeart(stream, intervals) {
+  intervals.sort((a,b)=>a.start-b.start);
+  const reader=stream.pipeThrough(new TextDecoderStream()).getReader();
+  let tail="";
+  while(true) {
+    const {done,value}=await reader.read();
+    if(done) break;
+    const text=tail+value;
+    const cut=text.lastIndexOf(">");
+    tail=text.slice(cut+1);
+    if(tail.length>16000000) throw Error("健康文件格式异常");
+    const tags=/<Record\s[^>]*>/g;
+    for (const [tag] of text.slice(0,cut+1).matchAll(tags)) {
+      if (!tag.includes('type="HKQuantityTypeIdentifierHeartRate"')) continue;
+      const at=timestamp(tag.match(/\bstartDate="([^"]+)"/)?.[1]);
+      if (!Number.isFinite(at)) continue;
+      let lo=0, hi=intervals.length;
+      while(lo<hi) {
+        const mid=(lo+hi)>>>1;
+        if(intervals[mid].start<=at) lo=mid+1;
+        else hi=mid;
+      }
+      const window=intervals[lo-1];
+      if(!window || at>=window.end) continue;
+      const bpm=Number(tag.match(/\bvalue="([^"]+)"/)?.[1]);
+      if(!(bpm>0 && bpm<300)) continue;
+      const second=Math.floor((at-window.start)/10000)*10;
+      const bin=window.bins.get(second) || [0,0];
+      bin[0]+=bpm;
+      bin[1]++;
+      window.bins.set(second,bin);
+    }
+  }
+  for(const {run,bins} of intervals) {
+    if(bins.size) run.heart=Array.from(bins,([s,[total,n]])=>[s,Math.round(total/n)])
+      .sort((a,b)=>a[0]-b[0]);
+  }
+}
+
 // Locate export.xml in a standard ZIP central directory without unpacking the archive.
 async function xmlStream(file) {
   const view = async (a, n) =>
@@ -221,9 +264,18 @@ async function xmlStream(file) {
   }
   throw Error("请在「文件」中解压，选择 export.xml 或导出.xml");
 }
-export async function read(file) {
-  if (/\.zip$/i.test(file.name)) return apple(await xmlStream(file));
-  if (/\.xml$/i.test(file.name)) return apple(file.stream());
+export async function read(file, progress=()=>{}) {
+  if (/\.(zip|xml)$/i.test(file.name)) {
+    const open=()=>/\.zip$/i.test(file.name) ? xmlStream(file) : file.stream();
+    const intervals=[];
+    progress("1/2 正在查找室内和户外跑步，请保持页面打开…");
+    const runs=await apple(await open(),intervals);
+    if(runs.length) {
+      progress("2/2 已找到 "+runs.length+" 次跑步，正在提取运动中的心率…");
+      await addHeart(await open(),intervals);
+    }
+    return runs;
+  }
   if (file.size > 50000000) throw Error("请分批导出，每个文件小于 50 MB");
   return parse(await file.text());
 }
@@ -234,4 +286,20 @@ export function merge(old, incoming) {
     map.set(r.t, { ...r, ...prev });
   }
   return [...map.values()].sort((a, b) => b.t - a.t);
+}
+
+// Accept only observed zone times. Missing sensor time remains unclassified.
+export function zoneSeconds(values, duration) {
+  if (values.length !== 5) throw Error("请填写五个心率区间");
+  const seconds = values.map(value => {
+    const time = String(value).trim().replaceAll("：", ":");
+    if (!/^(?:\d{1,3}:)?\d{1,4}:[0-5]\d$/.test(time) ||
+        (time.split(":").length === 3 && +time.split(":")[1] >= 60))
+      throw Error("请输入分:秒或时:分:秒，零时长填 0:00");
+    return time.split(":").reduce((n, part) => n * 60 + Number(part), 0);
+  });
+  const total = seconds.reduce((a,b) => a+b, 0);
+  if (!total || total > Math.ceil(duration) + 2)
+    throw Error("请核对区间合计与本次训练时长");
+  return seconds;
 }
